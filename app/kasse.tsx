@@ -1,5 +1,6 @@
 "use client";
 import { useSearchParams } from "next/navigation";
+import EventNotes from "./event-notes";
 import ReceiptArchive from "./receipt-archive";
 import PdfPreview from "./pdf-preview";
 import { useEffect, useState, type FormEvent } from "react";
@@ -317,7 +318,13 @@ function Ledger({
     </label>
   );
   function remove(kind: string, key: number) {
-    if (confirm("Wirklich dauerhaft löschen?"))
+    if (
+      confirm(
+        kind === "Event"
+          ? "Event samt allen Notizen dauerhaft löschen?"
+          : "Wirklich dauerhaft löschen?",
+      )
+    )
       send("delete" + kind, new FormData(), key);
   }
   function controls(kind: string, row: EventRow | Entry | User) {
@@ -673,6 +680,12 @@ function Ledger({
                         </span>
                       </aside>
                     )}
+                    <EventNotes
+                      key={detail.id}
+                      url={url + "&notes=" + detail.id}
+                      user={user}
+                      locked={locked}
+                    />
                     <h2>Buchungen und Belege</h2>
                   </>
                 ) : (
@@ -716,6 +729,11 @@ function Ledger({
                           events.find((e) => e.id === b.event)?.name + " · "}
                         {b.category}
                       </small>
+                      {!!b.file && (
+                        <small>
+                          Hochgeladen von {b.uploader || "Unbekannt"}
+                        </small>
+                      )}
                     </div>
                     <div>
                       {b.status}

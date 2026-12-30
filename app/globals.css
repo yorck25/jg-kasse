@@ -1156,3 +1156,75 @@ label.archive-search:not(.upload) {
 .audit-dialog:has(.count-footer) {
   scroll-padding-bottom: 125px;
 }
+.event-notes {
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+  padding-block: 12px;
+}
+.note-heading,
+.note-meta,
+.note-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.note-heading h2 {
+  margin: 0 auto 0 0;
+  font-size: 18px;
+}
+.event-notes form {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  margin: 6px 0;
+}
+.event-notes textarea {
+  font: inherit;
+  min-width: 0;
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid #d5dfda;
+  border-radius: 12px;
+  color: inherit;
+  resize: vertical;
+}
+.event-notes textarea:focus {
+  outline: 2px solid #4b9986;
+}
+.event-notes form button {
+  padding: 12px;
+}
+.note {
+  border-top: 1px solid #edf1ed;
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.note-meta {
+  font-size: 14px;
+  justify-content: space-between;
+}
+.note p {
+  white-space: pre-wrap;
+  color: inherit;
+  margin: 5px 0;
+}
+.note-buttons .plain {
+  font-size: 13px;
+  padding: 8px 4px;
+  color: #116452;
+}
+.note-buttons button[aria-label] {
+  margin-left: auto;
+  color: #60736e;
+}
+.note-buttons small {
+  order: -1;
+  background: #e5f2eb;
+  border-radius: 8px;
+  color: #116452;
+  padding: 3px 7px;
+}
+.event-notes .link {
+  min-height: 44px;
+}

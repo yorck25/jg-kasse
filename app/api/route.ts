@@ -139,10 +139,75 @@ async function handle(
         entries: member
           ? []
           : await all(
-              "SELECT id,event,title,day,category,amount,status,person,method,mime,attachment IS NOT NULL AS file FROM entries WHERE day LIKE ? ORDER BY day DESC,id DESC",
+              "SELECT id,event,title,day,category,amount,status,person,method,mime,uploader,attachment IS NOT NULL AS file FROM entries WHERE day LIKE ? ORDER BY day DESC,id DESC",
               prefix,
             ),
       },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
+  if (req.nextUrl.searchParams.has("notes")) {
+    check(user && (admin || user.role === roles[1]), "Keine Berechtigung.");
+    const event = Number(req.nextUrl.searchParams.get("notes"));
+    check(Number.isSafeInteger(event) && event > 0);
+    const info = await one(
+      "SELECT e.id,a.closed FROM events e LEFT JOIN audits a ON a.year=? WHERE e.id=? AND e.day LIKE ?",
+      year,
+      event,
+      prefix,
+    );
+    check(info, "Event nicht gefunden.");
+    if (req.method === "POST") {
+      check(!info.closed, "Das Jahr ist abgeschlossen.");
+      if (action === "note") {
+        const body = field("body");
+        check(
+          body.length > 0 && body.length <= 2000,
+          "Bitte 1 bis 2.000 Zeichen eingeben.",
+        );
+        await run(
+          "INSERT INTO event_notes(id,event,author_id,author,body,created) VALUES(?,?,?,?,?,?)",
+          random(),
+          event,
+          user.id,
+          user.name,
+          body,
+          Date.now(),
+        );
+      } else if (action === "resolve") {
+        const done = required("done");
+        check(done === "0" || done === "1");
+        await run(
+          "UPDATE event_notes SET done=? WHERE event=? AND id=?",
+          Number(done),
+          event,
+          required("note"),
+        );
+      } else {
+        check(action === "removeNote");
+        const note = required("note");
+        const entry = await one(
+          "SELECT author_id FROM event_notes WHERE event=? AND id=?",
+          event,
+          note,
+        );
+        check(
+          entry && (admin || entry.author_id === user.id),
+          "Keine Berechtigung.",
+        );
+        await run(
+          "DELETE FROM event_notes WHERE event=? AND id=?",
+          event,
+          note,
+        );
+      }
+    }
+    const notes = await all(
+      "SELECT id,author_id,author,body,created,done FROM event_notes WHERE event=? ORDER BY done,created DESC,id",
+      event,
+    );
+    return NextResponse.json(
+      { notes, locked: !!info.closed },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   }
@@ -175,7 +240,7 @@ async function handle(
     if (req.nextUrl.searchParams.has("archive")) {
       check(admin || user.role === roles[1], "Keine Berechtigung.");
       const receipts =
-        await all(`SELECT b.id,b.event,e.name AS folder,b.title,b.day,b.category,b.amount,b.status,b.person,b.method,b.mime, b.attachment IS NOT NULL AS file
+        await all(`SELECT b.id,b.event,e.name AS folder,b.title,b.day,b.category,b.amount,b.status,b.person,b.method,b.mime,b.uploader, b.attachment IS NOT NULL AS file
       FROM entries b JOIN events e ON e.id=b.event
       WHERE b.attachment IS NOT NULL OR b.amount<0 ORDER BY b.day DESC,b.id DESC`);
       return NextResponse.json(
@@ -478,18 +543,20 @@ async function handle(
       await one("SELECT id FROM entries WHERE id=? AND day LIKE ?", id, prefix),
     );
     await run(
-      "UPDATE entries SET event=?,title=?,day=?,category=?,amount=?,status=?,person=?,method=?,mime=coalesce(?,mime),attachment=coalesce(?,attachment) WHERE id=?",
+      "UPDATE entries SET event=?,title=?,day=?,category=?,amount=?,status=?,person=?,method=?,mime=coalesce(?,mime),attachment=coalesce(?,attachment),uploader=coalesce(?,uploader) WHERE id=?",
       ...values,
       mime,
       bytes,
+      bytes ? user.name : null,
       id,
     );
   } else
     await run(
-      "INSERT INTO entries(event,title,day,category,amount,status,person,method,mime,attachment) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO entries(event,title,day,category,amount,status,person,method,mime,attachment,uploader) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       ...values,
       mime,
       bytes,
+      bytes ? user.name : null,
     );
   return saved();
 }

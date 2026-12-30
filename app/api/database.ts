@@ -1,6 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { Pool } from "pg";
+const notesSchema = `CREATE TABLE IF NOT EXISTS event_notes(
+ id TEXT PRIMARY KEY, event INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+ author_id INTEGER REFERENCES users(id) ON DELETE SET NULL, author TEXT NOT NULL,
+ body TEXT NOT NULL, created BIGINT NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+ CREATE INDEX IF NOT EXISTS event_notes_by_event ON event_notes(event,created)`;
 const tillSchema = `CREATE TABLE IF NOT EXISTS event_tills(
  event INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
  slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND 5),
@@ -20,6 +25,14 @@ CREATE TABLE IF NOT EXISTS entries(id INTEGER PRIMARY KEY AUTOINCREMENT,event IN
 CREATE TABLE IF NOT EXISTS cash_counts(year INTEGER PRIMARY KEY,counts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audits(year INTEGER PRIMARY KEY,opening INTEGER,cash INTEGER,bank INTEGER,closed INTEGER);`);
   db.exec(tillSchema);
+  db.exec(notesSchema);
+  if (
+    !db
+      .prepare("PRAGMA table_info(entries)")
+      .all()
+      .some((c) => c.name === "uploader")
+  )
+    db.exec("ALTER TABLE entries ADD COLUMN uploader TEXT");
   const columns = db.prepare("PRAGMA table_info(event_tills)").all();
   for (const key of ["opening_counts", "closing_counts"]) {
     if (!columns.some((c) => c.name === key))
@@ -35,14 +48,14 @@ export type Query = (
 ) => Promise<Record<string, unknown>[]>;
 let pool: Pool | undefined;
 let initialized: Promise<void> | undefined;
-async function ensureTills(pool: Pool) {
+async function ensureSchema(pool: Pool) {
   const client = await pool.connect();
   try {
     // Most instances start with an up-to-date schema. Avoid an exclusive lock on that path.
     if (
       (
         await client.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema='jg_kasse' AND table_name='event_tills' AND column_name='opening_counts'",
+          "SELECT 1 FROM information_schema.columns WHERE table_schema='jg_kasse' AND table_name='event_tills' AND column_name='opening_counts' AND to_regclass('jg_kasse.event_notes') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='jg_kasse' AND table_name='entries' AND column_name='uploader')",
         )
       ).rowCount
     )
@@ -65,6 +78,10 @@ async function ensureTills(pool: Pool) {
       await client.query(
         "ALTER TABLE event_tills ADD COLUMN IF NOT EXISTS opening_counts TEXT, ADD COLUMN IF NOT EXISTS closing_counts TEXT",
       );
+    await client.query(notesSchema);
+    await client.query(
+      "ALTER TABLE entries ADD COLUMN IF NOT EXISTS uploader TEXT",
+    );
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");
@@ -107,7 +124,7 @@ export async function withDatabase<T>(
       console.error("Kasse: PostgreSQL-Verbindung unterbrochen"),
     );
   }
-  initialized ??= ensureTills(pool).catch((error) => {
+  initialized ??= ensureSchema(pool).catch((error) => {
     initialized = undefined;
     throw error;
   });

@@ -116,6 +116,7 @@ export default function ReceiptArchive({
       r.title,
       r.folder,
       r.category,
+      r.uploader,
       r.person,
       r.method,
       r.status,
@@ -242,6 +243,9 @@ export default function ReceiptArchive({
               <small>
                 {r.day.split("-").reverse().join(".")} · {r.category}
               </small>
+              {!!r.file && (
+                <small>Hochgeladen von {r.uploader || "Unbekannt"}</small>
+              )}
               <button
                 className="link"
                 onClick={() => onEvent(r.event, Number(r.day.slice(0, 4)))}

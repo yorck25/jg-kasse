@@ -65,6 +65,39 @@ try {
   await post("Schäffer", "event", { id: 2, day, name: "Änderung" }, 400);
   await post("Schäffer", "deleteEvent", { id: 2 }, 400);
   await post("Mitglied", "event", { day, name: "Test" }, 400);
+  async function notes(who, event, fields, expected = 200) {
+    const res = await fetch(url + "&notes=" + event, {
+      method: fields ? "POST" : "GET",
+      headers: { cookie: cookies[who], "x-jg": "1" },
+      body: fields ? new URLSearchParams(fields) : undefined,
+    });
+    const data = await res.json();
+    assert.equal(res.status, expected, data.error);
+    return data.notes;
+  }
+  const note = {
+    action: "note",
+    body: "DGH-Rechnung fehlt noch",
+    author: "Falsch",
+  };
+  await notes("Mitglied", 1, undefined, 400);
+  await notes("Mitglied", 1, note, 400);
+  await notes("a", 1, { action: "note", body: "   " }, 400);
+  const [hint] = await notes("Schäffer", 1, note);
+  assert.equal(hint.author, "Schäffer");
+  assert.equal((await notes("a", 1))[0].body, note.body);
+  assert.deepEqual(await notes("a", 2), []);
+  const [other] = await notes("a", 2, note);
+  await notes("Schäffer", 2, { action: "removeNote", note: other.id }, 400);
+  assert.deepEqual(
+    await notes("a", 2, { action: "removeNote", note: other.id }),
+    [],
+  );
+  assert.equal(
+    (await notes("a", 1, { action: "resolve", note: hint.id, done: "1" }))[0]
+      .done,
+    1,
+  );
   const entry = {
     day,
     event: 1,
@@ -97,8 +130,19 @@ try {
   );
   await post("Schäffer", "entry", own);
   const expense = (await get("a")).entries.find((e) => e.id === 2);
+  assert.equal(expense.uploader, "Schäffer");
   assert.equal(expense.person, "Schäffer");
   assert.equal(expense.status, "Privat bezahlt");
+  await post("a", "entry", {
+    ...own,
+    id: 1,
+    person: "Test",
+    uploader: "Falsch",
+  });
+  assert.equal(
+    (await get("a")).entries.find((e) => e.id === 1).uploader,
+    "Admin",
+  );
   await post("a", "deleteEntry", { id: 1 });
   assert.equal((await get("a")).events[0].cost, 0);
   const counts = Object.fromEntries(
@@ -190,8 +234,12 @@ try {
     assert.equal(receipts.length, 1);
     assert.equal(receipts[0].folder, "Zeltlager");
     assert.equal(receipts[0].attachment, undefined);
+    assert.equal(receipts[0].uploader, "Schäffer");
     assert.equal(receipts[0].mime, "application/pdf");
   }
+  await notes("a", 1, note, 400);
+  await notes("Mitglied", 1, undefined, 400);
+  assert.equal((await notes("Schäffer", 1))[0].done, 1);
   const report = await get("Mitglied");
   assert.equal(report.events[0].income - report.events[0].cost, 17785);
   assert.deepEqual(report.entries, []);
