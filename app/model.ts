@@ -37,7 +37,17 @@ export function cashTotal(counts: Counts) {
     0,
   );
 }
+export type Till = {
+  event: number;
+  slot: number;
+  name: string;
+  opening: number;
+  closing: number | null;
+  opening_counts: string | null;
+  closing_counts: string | null;
+};
 export type Data = {
+  tills: Till[];
   setup: boolean;
   user?: User;
   users: User[];

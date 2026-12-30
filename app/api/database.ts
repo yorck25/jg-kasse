@@ -1,6 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { Pool } from "pg";
+const tillSchema = `CREATE TABLE IF NOT EXISTS event_tills(
+ event INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+ slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND 5),
+ name TEXT NOT NULL, opening BIGINT NOT NULL CHECK(opening>=0),
+ closing BIGINT CHECK(closing>=0), opening_counts TEXT, closing_counts TEXT, PRIMARY KEY(event,slot))`;
 let connection: DatabaseSync;
 function database() {
   if (connection) return connection;
@@ -14,6 +19,12 @@ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT
 CREATE TABLE IF NOT EXISTS entries(id INTEGER PRIMARY KEY AUTOINCREMENT,event INTEGER REFERENCES events,title TEXT,day TEXT,category TEXT,amount INTEGER,status TEXT,person TEXT,method TEXT,mime TEXT,attachment BLOB);
 CREATE TABLE IF NOT EXISTS cash_counts(year INTEGER PRIMARY KEY,counts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audits(year INTEGER PRIMARY KEY,opening INTEGER,cash INTEGER,bank INTEGER,closed INTEGER);`);
+  db.exec(tillSchema);
+  const columns = db.prepare("PRAGMA table_info(event_tills)").all();
+  for (const key of ["opening_counts", "closing_counts"]) {
+    if (!columns.some((c) => c.name === key))
+      db.exec("ALTER TABLE event_tills ADD COLUMN " + key + " TEXT");
+  }
   connection = db;
   return db;
 }
@@ -23,6 +34,36 @@ export type Query = (
   ...args: (string | number | Buffer | null)[]
 ) => Promise<Record<string, unknown>[]>;
 let pool: Pool | undefined;
+let initialized: Promise<void> | undefined;
+async function ensureTills(pool: Pool) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL search_path TO jg_kasse");
+    await client.query("SELECT pg_advisory_xact_lock(174529830)");
+    if (
+      !(await client.query("SELECT to_regclass('jg_kasse.event_tills') AS tbl"))
+        .rows[0].tbl
+    )
+      await client.query(tillSchema);
+    else if (
+      !(
+        await client.query(
+          "SELECT 1 FROM information_schema.columns WHERE table_schema='jg_kasse' AND table_name='event_tills' AND column_name='opening_counts'",
+        )
+      ).rowCount
+    )
+      await client.query(
+        "ALTER TABLE event_tills ADD COLUMN IF NOT EXISTS opening_counts TEXT, ADD COLUMN IF NOT EXISTS closing_counts TEXT",
+      );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 export async function withDatabase<T>(
   write: boolean,
   handle: (query: Query) => Promise<T>,
@@ -57,6 +98,11 @@ export async function withDatabase<T>(
       console.error("Kasse: PostgreSQL-Verbindung unterbrochen"),
     );
   }
+  initialized ??= ensureTills(pool).catch((error) => {
+    initialized = undefined;
+    throw error;
+  });
+  await initialized;
   const client = await pool.connect();
   try {
     await client.query(

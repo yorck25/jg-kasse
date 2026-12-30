@@ -5,6 +5,7 @@ import PdfPreview from "./pdf-preview";
 import { useEffect, useState, type FormEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
+  Coins,
   Archive,
   Landmark,
   Plus,
@@ -34,6 +35,7 @@ import {
   notes,
   cashTotal,
   type Counts,
+  type Till,
   type Data,
   type Entry,
   type EventRow,
@@ -65,6 +67,7 @@ const icons = [
   ClipboardCheck,
   ChartColumn,
   Users,
+  Coins,
   Archive,
 ];
 const brand = (
@@ -346,6 +349,14 @@ function Ledger({
     );
   }
   const rows = entries.filter((b) => !filter || b.event === filter);
+  const tills = data.tills.filter((t) => t.event === detail?.id);
+  const reimbursements = new Map<string, number>();
+  for (const row of rows)
+    if (row.status === states[1])
+      reimbursements.set(
+        row.person,
+        (reimbursements.get(row.person) ?? 0) - row.amount,
+      );
   const pending = rows.filter(
     (b) => b.status === states[0] || b.status === states[1],
   );
@@ -591,6 +602,65 @@ function Ledger({
                         </button>
                       </div>
                     )}
+                    {(edit || tills.length > 0) && (
+                      <article className="event-tills">
+                        <div>
+                          <b>Eventkassen</b>
+                          {edit && (
+                            <button
+                              className="plain"
+                              onClick={() => open("tills", detail.id)}
+                            >
+                              <Wallet />
+                              {tills.length
+                                ? "Abrechnen / Bearbeiten"
+                                : "Kassen einrichten"}
+                            </button>
+                          )}
+                        </div>
+                        {tills.map((t) => (
+                          <div key={t.slot}>
+                            <span>
+                              {t.name}
+                              <small>
+                                Start {euro(t.opening)} · Ende{" "}
+                                {t.closing === null ? "offen" : euro(t.closing)}
+                              </small>
+                            </span>
+                            <b>
+                              {t.closing === null
+                                ? "Offen"
+                                : euro(t.closing - t.opening)}
+                            </b>
+                          </div>
+                        ))}
+                        {tills.length > 0 && (
+                          <div>
+                            <span>
+                              Kasseneinnahmen
+                              <small>
+                                Wechselgeld gesamt{" "}
+                                {euro(
+                                  tills.reduce((sum, t) => sum + t.opening, 0),
+                                )}
+                              </small>
+                            </span>
+                            <b>
+                              {euro(
+                                tills.reduce(
+                                  (sum, t) =>
+                                    sum +
+                                    (t.closing === null
+                                      ? 0
+                                      : t.closing - t.opening),
+                                  0,
+                                ),
+                              )}
+                            </b>
+                          </div>
+                        )}
+                      </article>
+                    )}
                     {pending.length > 0 && (
                       <aside className="event-pending">
                         <b>Noch offen · {euro(outstanding)}</b>
@@ -625,6 +695,17 @@ function Ledger({
                     </p>
                   </>
                 )}
+                {reimbursements.size > 0 && (
+                  <article className="review">
+                    <b>Offene Erstattungen</b>
+                    {Array.from(reimbursements, ([person, total]) => (
+                      <div key={person}>
+                        <span>{person}</span>
+                        <b>{euro(total)}</b>
+                      </div>
+                    ))}
+                  </article>
+                )}
                 {rows.map((b) => (
                   <article className="row booking" key={b.id}>
                     <div>
@@ -641,7 +722,11 @@ function Ledger({
                       {b.person &&
                         (b.status === states[2] ? " an " : " durch ")}
                       {b.person}
-                      <small>{b.method}</small>
+                      <small>
+                        {b.status === states[1]
+                          ? "Erstattung ausstehend"
+                          : b.method}
+                      </small>
                     </div>
                     <b className={b.amount > 0 ? "credit" : "debit"}>
                       {euro(b.amount)}
@@ -723,6 +808,7 @@ function Ledger({
               <Dialog.Title>
                 {
                   {
+                    tills: "Eventkassen",
                     event: "Event",
                     entry: admin ? "Buchung" : "Beleg einreichen",
                     audit: "Kassenprüfung",
@@ -736,6 +822,9 @@ function Ledger({
               </Dialog.Close>
             </div>
             <form onSubmit={submit(modal, id)}>
+              {modal === "tills" && detail && (
+                <TillForm tills={tills} title={detail.name} />
+              )}
               {modal === "event" && (
                 <>
                   <label>
@@ -840,15 +929,25 @@ function Ledger({
                       onChange={(e) => setStatus(e.target.value)}
                     >
                       {states.map((s, i) =>
-                        admin || i === 0 ? (
+                        admin || i <= 1 ? (
                           <option value={s} key={s}>
-                            {i === 4 ? "Einnahme" : s}
+                            {i === 4
+                              ? "Einnahme"
+                              : !admin && i === 1
+                                ? "Von mir bezahlt"
+                                : s}
                           </option>
                         ) : null,
                       )}
                     </select>
                   </label>
-                  {[states[1], states[2]].includes(status) && (
+                  {!admin && status === states[1] && (
+                    <aside className="event-pending">
+                      Die Erstattung an {user.name} bleibt offen, bis der
+                      Kassenwart die Rückzahlung bestätigt.
+                    </aside>
+                  )}
+                  {admin && [states[1], states[2]].includes(status) && (
                     <label>
                       Ausgelegt von / Erstattung an
                       <input
@@ -912,6 +1011,134 @@ function Ledger({
   );
 }
 
+function Denominations({
+  values,
+  onChange,
+}: {
+  values: Counts;
+  onChange: (counts: Counts) => void;
+}) {
+  return (
+    <div className="cash-groups">
+      {[coins, notes].map((group, i) => (
+        <section key={i}>
+          <h3>{i ? "Scheine" : "Münzen"}</h3>
+          <div className="cash-line">
+            <span>Wert</span>
+            <span>Anzahl</span>
+            <span>Summe</span>
+          </div>
+          {group.map((value) => {
+            const unit = value < 100 ? value + " Cent" : value / 100 + " €";
+            return (
+              <div key={value} className="cash-line">
+                <label htmlFor={"count_" + value}>{unit}</label>
+                <input
+                  id={"count_" + value}
+                  name={"count_" + value}
+                  aria-label={"Anzahl " + unit}
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  max="999999999"
+                  step="1"
+                  placeholder="0"
+                  defaultValue={values[value] || ""}
+                  onChange={(e) => {
+                    const count = e.currentTarget.validity.valid
+                      ? Number(e.currentTarget.value)
+                      : 0;
+                    onChange({ ...values, [value]: count });
+                  }}
+                />
+                <span>{euro(value * (values[value] ?? 0))}</span>
+              </div>
+            );
+          })}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function CountDialog({
+  label,
+  title,
+  stored,
+  amount,
+  apply,
+}: {
+  label: string;
+  title: string;
+  stored: string | null;
+  amount: string;
+  apply: (counts: Counts) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState<Counts>({});
+  const total = cashTotal(values);
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setValues(stored ? JSON.parse(stored) : {});
+        setOpen(next);
+      }}
+    >
+      <Dialog.Trigger
+        type="button"
+        className="count-trigger"
+        aria-label={label + " zählen – " + title}
+      >
+        <Coins />
+        {stored ? "Gezählt" : "Zählen"}
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="overlay" />
+        <Dialog.Content
+          className="dialog audit-dialog"
+          aria-describedby={undefined}
+        >
+          <div className="dialog-heading">
+            <Dialog.Title>{label} zählen</Dialog.Title>
+            <Dialog.Close className="plain close" aria-label="Schließen">
+              <X />
+            </Dialog.Close>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              apply(values);
+              setOpen(false);
+            }}
+          >
+            <strong>{title}</strong>
+            {amount !== "" && (
+              <small>
+                Bisheriger Betrag {euro(Math.round(Number(amount) * 100))}. Die
+                Zählung ersetzt diesen Betrag beim Übernehmen.
+              </small>
+            )}
+            <Denominations values={values} onChange={setValues} />
+            <div className="count-footer">
+              <div aria-live="polite">
+                Gezählt <b>{euro(total)}</b>
+              </div>
+              {total > 99999999999 && (
+                <small role="alert">Betrag zu hoch.</small>
+              )}
+              <button type="submit" disabled={total > 99999999999}>
+                Betrag übernehmen
+              </button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 function CashCounter({ audit, counts }: Pick<Data, "audit" | "counts">) {
   const [values, setValues] = useState<Counts>(counts ?? {});
   const [keep, setKeep] = useState(!!audit?.cash && !counts);
@@ -928,45 +1155,7 @@ function CashCounter({ audit, counts }: Pick<Data, "audit" | "counts">) {
           </button>
         </div>
       ) : (
-        <div className="cash-groups">
-          {[coins, notes].map((group, i) => (
-            <section key={i}>
-              <h3>{i ? "Scheine" : "Münzen"}</h3>
-              <div className="cash-line">
-                <span>Wert</span>
-                <span>Anzahl</span>
-                <span>Summe</span>
-              </div>
-              {group.map((value) => {
-                const unit = value < 100 ? value + " Cent" : value / 100 + " €";
-                return (
-                  <div key={value} className="cash-line">
-                    <label htmlFor={"count_" + value}>{unit}</label>
-                    <input
-                      id={"count_" + value}
-                      name={"count_" + value}
-                      aria-label={"Anzahl " + unit}
-                      type="number"
-                      inputMode="numeric"
-                      min="0"
-                      max="999999999"
-                      step="1"
-                      placeholder="0"
-                      defaultValue={counts?.[value] || ""}
-                      onChange={(e) => {
-                        const count = e.currentTarget.validity.valid
-                          ? Number(e.currentTarget.value)
-                          : 0;
-                        setValues((prev) => ({ ...prev, [value]: count }));
-                      }}
-                    />
-                    <span>{euro(value * (values[value] ?? 0))}</span>
-                  </div>
-                );
-              })}
-            </section>
-          ))}
-        </div>
+        <Denominations values={values} onChange={setValues} />
       )}
       <label>
         Kontostand (€)
@@ -988,6 +1177,150 @@ function CashCounter({ audit, counts }: Pick<Data, "audit" | "counts">) {
         <div>
           Istbestand inkl. Konto{" "}
           <b>{euro(total + Math.round(Number(bank) * 100))}</b>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function TillForm({ tills, title }: { tills: Till[]; title: string }) {
+  const [count, setCount] = useState(tills.length || 1);
+  const [draft, setDraft] = useState(() =>
+    Array.from({ length: 5 }, (_, i) => {
+      const t = tills[i];
+      return {
+        opening_counts: t?.opening_counts ?? null,
+        closing_counts: t?.closing_counts ?? null,
+        name: t?.name ?? "Kasse " + (i + 1),
+        opening: t ? String(t.opening / 100) : "",
+        closing: t?.closing == null ? "" : String(t.closing / 100),
+      };
+    }),
+  );
+  const cents = (value: string) => Math.round(Number(value) * 100);
+  const selected = draft.slice(0, count);
+  const opening = selected.reduce((sum, t) => sum + cents(t.opening), 0);
+  const income = selected.reduce(
+    (sum, t) => sum + (t.closing ? cents(t.closing) - cents(t.opening) : 0),
+    0,
+  );
+  return (
+    <>
+      <strong>{title}</strong>
+      <input type="hidden" name="previous" value={JSON.stringify(tills)} />
+      <label>
+        Anzahl der Kassen
+        <select
+          name="count"
+          value={count}
+          onChange={(e) => setCount(Number(e.target.value))}
+        >
+          {[0, 1, 2, 3, 4, 5].map((n) => (
+            <option key={n} value={n}>
+              {n || "Keine Kassen"}
+            </option>
+          ))}
+        </select>
+      </label>
+      <small>
+        Vor dem Event nur das Wechselgeld eintragen. Nach dem Event den gesamten
+        Endbestand inklusive Wechselgeld ergänzen. Die Differenz zählt
+        automatisch als Einnahme. Diese Verkäufe nicht zusätzlich buchen. Mit
+        „Zählen“ erfasst du Münzen und Scheine. Eine manuelle Änderung des
+        Betrags entfernt die zugehörige Stückelung.
+      </small>
+      {selected.map((t, i) => {
+        function change(patch: Partial<typeof t>) {
+          setDraft((old) =>
+            old.map((row, j) => (i === j ? { ...row, ...patch } : row)),
+          );
+        }
+        return (
+          <section className="till-fields" key={i}>
+            <label>
+              Kasse {i + 1}
+              <input
+                required
+                maxLength={150}
+                name={"name" + (i + 1)}
+                value={t.name}
+                onChange={(e) => change({ name: e.target.value })}
+              />
+            </label>
+            <div className="pair">
+              {(["opening", "closing"] as const).map((key) => {
+                const label = key === "opening" ? "Wechselgeld" : "Endbestand";
+                const countKey =
+                  key === "opening" ? "opening_counts" : "closing_counts";
+                return (
+                  <div className="till-amount" key={key}>
+                    <label>
+                      {label} (€)
+                      <input
+                        type="number"
+                        min="0"
+                        max="999999999.99"
+                        step=".01"
+                        inputMode="decimal"
+                        required={key === "opening"}
+                        name={key + (i + 1)}
+                        value={t[key]}
+                        placeholder={key === "opening" ? "0,00" : "Offen"}
+                        onChange={(e) =>
+                          change({ [key]: e.target.value, [countKey]: null })
+                        }
+                      />
+                    </label>
+                    <input
+                      type="hidden"
+                      name={countKey + (i + 1)}
+                      value={t[countKey] ?? ""}
+                    />
+                    <CountDialog
+                      label={label}
+                      title={t.name || "Kasse " + (i + 1)}
+                      stored={t[countKey]}
+                      amount={t[key]}
+                      apply={(values) =>
+                        change({
+                          [key]: String(cashTotal(values) / 100),
+                          [countKey]: JSON.stringify(values),
+                        })
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            <small>
+              {t.closing
+                ? "Einnahmen " + euro(cents(t.closing) - cents(t.opening))
+                : "Noch nicht abgerechnet"}
+            </small>
+            {t.closing && cents(t.closing) < cents(t.opening) && (
+              <small role="alert">
+                Der Fehlbetrag reduziert die Einnahmen.
+              </small>
+            )}
+          </section>
+        );
+      })}
+      {count < tills.length && (
+        <label key={count}>
+          <input required type="checkbox" name="confirmRemoval" />{" "}
+          {tills
+            .slice(count)
+            .map((t) => t.name)
+            .join(", ")}{" "}
+          samt Kassenumsatz entfernen
+        </label>
+      )}
+      <div className="cash-summary" aria-live="polite">
+        <div>
+          Wechselgeld <b>{euro(opening)}</b>
+        </div>
+        <div>
+          Kasseneinnahmen <b>{euro(income)}</b>
         </div>
       </div>
     </>

@@ -39,6 +39,35 @@ async function handle(
     );
     return Math.round(Number(value) * 100);
   }
+  function tillCounts(key: string, amount: number | null) {
+    const raw = field(key);
+    if (!raw) return null;
+    let counts: Counts;
+    try {
+      counts = JSON.parse(raw);
+    } catch {
+      throw new InputError("Ungültige Stückelung.");
+    }
+    check(
+      counts &&
+        typeof counts === "object" &&
+        !Array.isArray(counts) &&
+        Object.entries(counts).every(
+          ([unit, n]) =>
+            String(Number(unit)) === unit &&
+            denominations.includes(Number(unit)) &&
+            Number.isInteger(n) &&
+            n >= 0 &&
+            n <= 999999999,
+        ),
+      "Ungültige Stückelung.",
+    );
+    check(
+      amount !== null && cashTotal(counts) === amount,
+      "Stückelung und Kassenbetrag stimmen nicht überein.",
+    );
+    return JSON.stringify(counts);
+  }
   const year = Number(req.nextUrl.searchParams.get("year"));
   check(Number.isInteger(year) && year >= 1900 && year <= 9999);
   const prefix = year + "-%";
@@ -114,10 +143,20 @@ async function handle(
               ),
             ) ?? undefined)
           : undefined,
+        tills: member
+          ? []
+          : await all(
+              "SELECT t.* FROM event_tills t JOIN events e ON e.id=t.event WHERE e.day LIKE ? ORDER BY t.event,t.slot",
+              prefix,
+            ),
         audit: visible ? audit : undefined,
         events: visible
           ? await all(
-              `SELECT e.*,sum(CASE WHEN b.amount>0 THEN b.amount ELSE 0 END) income,sum(CASE WHEN b.amount<0 AND b.status IN ('Erstattet','Direkt bezahlt') THEN -b.amount ELSE 0 END) cost FROM events e LEFT JOIN entries b ON e.id=b.event WHERE e.day LIKE ? GROUP BY e.id ORDER BY e.day DESC`,
+              `SELECT e.*,
+              sum(CASE WHEN b.amount>0 THEN b.amount ELSE 0 END)
+                + coalesce((SELECT sum(t.closing-t.opening) FROM event_tills t WHERE t.event=e.id AND t.closing IS NOT NULL),0) income,
+              sum(CASE WHEN b.amount<0 AND b.status IN ('Erstattet','Direkt bezahlt') THEN -b.amount ELSE 0 END) cost
+              FROM events e LEFT JOIN entries b ON e.id=b.event WHERE e.day LIKE ? GROUP BY e.id ORDER BY e.day DESC`,
               prefix,
             )
           : [],
@@ -220,6 +259,47 @@ async function handle(
     return response;
   }
   check(!audit?.closed, "Das Jahr ist abgeschlossen.");
+  if (action === "tills") {
+    check(admin, "Nur der Kassenwart kann Kassen einrichten.");
+    check(
+      await one("SELECT id FROM events WHERE id=? AND day LIKE ?", id, prefix),
+    );
+    const count = Number(required("count"));
+    check(Number.isInteger(count) && count >= 0 && count <= 5);
+    const previous = await all(
+      "SELECT * FROM event_tills WHERE event=? ORDER BY slot",
+      id,
+    );
+    check(
+      JSON.stringify(previous) === field("previous"),
+      "Die Kassen wurden inzwischen geändert. Bitte neu laden.",
+    );
+    if (count < previous.length)
+      check(
+        field("confirmRemoval") === "on",
+        "Bitte das Entfernen der Kassen bestätigen.",
+      );
+    await run("DELETE FROM event_tills WHERE event=?", id);
+    for (let i = 1; i <= count; i++) {
+      const opening = money("opening" + i);
+      const closing = field("closing" + i) ? money("closing" + i) : null;
+      check(
+        opening >= 0 && (closing === null || closing >= 0),
+        "Kassenbestände dürfen nicht negativ sein.",
+      );
+      await run(
+        "INSERT INTO event_tills(event,slot,name,opening,closing,opening_counts,closing_counts) VALUES(?,?,?,?,?,?,?)",
+        id,
+        i,
+        required("name" + i),
+        opening,
+        closing,
+        tillCounts("opening_counts" + i, opening),
+        tillCounts("closing_counts" + i, closing),
+      );
+    }
+    return response;
+  }
   if (action === "audit") {
     check(admin);
     const closed = Number(field("closed") === "on");
@@ -230,6 +310,14 @@ async function handle(
           prefix,
         )),
       "Bitte zuerst alle offenen Rechnungen klären.",
+    );
+    check(
+      !closed ||
+        !(await one(
+          "SELECT 1 FROM event_tills t JOIN events e ON e.id=t.event WHERE e.day LIKE ? AND t.closing IS NULL",
+          prefix,
+        )),
+      "Bitte zuerst die Endbestände aller Eventkassen erfassen.",
     );
     let cash: number;
     if (field("keepCash") === "on") {
@@ -269,6 +357,11 @@ async function handle(
   }
   if (action === "deleteEvent" || action === "deleteEntry") {
     check(admin);
+    if (action === "deleteEvent")
+      check(
+        !(await one("SELECT 1 FROM event_tills WHERE event=?", id)),
+        "Bitte zuerst die Kassen des Events entfernen.",
+      );
     if (action === "deleteEvent")
       check(
         !(await one("SELECT id FROM entries WHERE event=?", id)),
@@ -319,11 +412,17 @@ async function handle(
     await one("SELECT id FROM events WHERE id=? AND day LIKE ?", event, prefix),
   );
   check(
-    admin || (!id && status === states[0] && bytes),
+    admin ||
+      (user.role === roles[1] &&
+        id === 0 &&
+        [states[0], states[1]].includes(status) &&
+        bytes),
     "Schäffer können nur neue Belege einreichen.",
   );
   const person = [states[1], states[2]].includes(status)
-    ? required("person")
+    ? admin
+      ? required("person")
+      : user.name
     : "";
   const method = [states[0], states[1]].includes(status)
     ? ""

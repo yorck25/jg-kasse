@@ -69,12 +69,29 @@ try {
     ...entry,
     file: new File(["test"], "test.pdf", { type: "application/pdf" }),
   });
-  await post("a", "entry", {
+  await post(
+    "Schäffer",
+    "entry",
+    { ...entry, id: 1, status: "Erstattet", person: "Moritz", method: "Bar" },
+    400,
+  );
+  const own = {
     ...entry,
-    id: 1,
     status: "Privat bezahlt",
     person: "Moritz",
-  });
+    file: new File(["test"], "test.pdf", { type: "application/pdf" }),
+  };
+  await post(
+    "Schäffer",
+    "entry",
+    { ...own, status: "Erstattet", method: "Bar" },
+    400,
+  );
+  await post("Schäffer", "entry", own);
+  const expense = (await get("a")).entries.find((e) => e.id === 2);
+  assert.equal(expense.person, "Schäffer");
+  assert.equal(expense.status, "Privat bezahlt");
+  await post("a", "deleteEntry", { id: 1 });
   assert.equal((await get("a")).events[0].cost, 0);
   const counts = Object.fromEntries(
     [
@@ -95,9 +112,9 @@ try {
   await post("a", "audit", audit, 400);
   await post("a", "entry", {
     ...entry,
-    id: 1,
+    id: 2,
     status: "Erstattet",
-    person: "Moritz",
+    person: "Schäffer",
     method: "Bar",
   });
   await post("a", "entry", {
@@ -108,7 +125,52 @@ try {
     method: "Bar",
   });
   assert.deepEqual((await get("Mitglied")).events, []);
+  const tills = {
+    id: 1,
+    count: 2,
+    name1: "Blau",
+    opening1: 100,
+    opening_counts1: JSON.stringify({ 5000: 2 }),
+    name2: "Grau",
+    opening2: "50.25",
+    previous: "[]",
+  };
+  await post("Schäffer", "tills", tills, 400);
+  await post("a", "tills", { ...tills, count: 6 }, 400);
+  await post("a", "tills", { ...tills, opening_counts1: '{"5000":3}' }, 400);
+  await post("a", "tills", { ...tills, opening_counts1: '{"10000":1.5}' }, 400);
+  await post("a", "tills", { ...tills, closing_counts1: "{}" }, 400);
+  await post("a", "tills", tills);
+  assert.equal((await get("a")).events[0].income, 1000);
+  await post("a", "audit", audit, 400);
+  const previous = async () => JSON.stringify((await get("a")).tills);
+  const closed = {
+    ...tills,
+    closing1: 240,
+    closing_counts1: JSON.stringify({ 10000: 2, 2000: 2 }),
+    closing2: "75.35",
+    previous: await previous(),
+  };
+  await post("a", "tills", closed);
+  const savedTills = (await get("a")).tills;
+  assert.deepEqual(JSON.parse(savedTills[0].opening_counts), { 5000: 2 });
+  assert.deepEqual(JSON.parse(savedTills[0].closing_counts), {
+    10000: 2,
+    2000: 2,
+  });
+  assert.equal(savedTills[1].opening_counts, null);
+  await post("a", "tills", closed, 400);
+  assert.equal((await get("a")).events[0].income, 17510);
+  await post("a", "tills", {
+    ...closed,
+    closing1: 250,
+    closing_counts1: "",
+    previous: await previous(),
+  });
+  assert.equal((await get("a")).events[0].income, 18510);
+  assert.equal((await get("a")).events[1].income, 0);
   await post("a", "audit", audit);
+  await post("a", "tills", { ...closed, previous: await previous() }, 400);
   await post("Schäffer", "event", { day, name: "Gesperrt" }, 400);
   const archive = (who) =>
     fetch(url.replace("2026", "2025") + "&archive=1", {
@@ -123,20 +185,21 @@ try {
     assert.equal(receipts[0].mime, "application/pdf");
   }
   const report = await get("Mitglied");
-  assert.equal(report.events[0].income - report.events[0].cost, 275);
+  assert.equal(report.events[0].income - report.events[0].cost, 17785);
   assert.deepEqual(report.entries, []);
+  assert.deepEqual(report.tills, []);
   assert.equal(report.audit.cash, 2230);
   assert.equal(report.audit.bank, 8045);
   assert.equal(report.counts, undefined);
   assert.equal((await get("a")).counts[10], 123);
   assert.equal(
-    (await fetch(url + "&file=1", { headers: { cookie: cookies.Mitglied } }))
+    (await fetch(url + "&file=2", { headers: { cookie: cookies.Mitglied } }))
       .status,
     400,
   );
   assert.equal(
     await (
-      await fetch(url + "&file=1", { headers: { cookie: cookies.a } })
+      await fetch(url + "&file=2", { headers: { cookie: cookies.a } })
     ).text(),
     "test",
   );
