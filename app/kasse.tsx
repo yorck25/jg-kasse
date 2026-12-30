@@ -201,7 +201,7 @@ function Ledger({
     try {
       const r = await fetch(url, {
         method: "POST",
-        headers: { "x-jg": "1" },
+        headers: { "x-jg": "1", "x-jg-state": "1" },
         body: form,
       });
       if (!r.ok) {
@@ -212,7 +212,7 @@ function Ledger({
         );
         return;
       }
-      const d = await (await fetch(url)).json();
+      const d = await r.json();
       if (d.error) {
         setError(d.error);
         return;

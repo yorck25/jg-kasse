@@ -38,6 +38,15 @@ let initialized: Promise<void> | undefined;
 async function ensureTills(pool: Pool) {
   const client = await pool.connect();
   try {
+    // Most instances start with an up-to-date schema. Avoid an exclusive lock on that path.
+    if (
+      (
+        await client.query(
+          "SELECT 1 FROM information_schema.columns WHERE table_schema='jg_kasse' AND table_name='event_tills' AND column_name='opening_counts'",
+        )
+      ).rowCount
+    )
+      return;
     await client.query("BEGIN");
     await client.query("SET LOCAL search_path TO jg_kasse");
     await client.query("SELECT pg_advisory_xact_lock(174529830)");
@@ -105,12 +114,12 @@ export async function withDatabase<T>(
   await initialized;
   const client = await pool.connect();
   try {
+    // Send transaction setup in one round trip. All statements here are static.
     await client.query(
-      write ? "BEGIN" : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+      write
+        ? "BEGIN; SET LOCAL search_path TO jg_kasse; SELECT pg_advisory_xact_lock(174529830)"
+        : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL search_path TO jg_kasse",
     );
-    await client.query("SET LOCAL search_path TO jg_kasse");
-    // Serialize changes to keep role checks, year locks and writes atomic across instances.
-    if (write) await client.query("SELECT pg_advisory_xact_lock(174529830)");
     const result = await handle(async (sql, ...args) => {
       let i = 0;
       const { rows, fields } = await client.query(

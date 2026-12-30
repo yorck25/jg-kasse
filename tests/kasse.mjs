@@ -36,10 +36,18 @@ try {
     for (const [k, v] of Object.entries({ action, ...params })) body.set(k, v);
     const r = await fetch(url, {
       method: "POST",
-      headers: { cookie: cookies[who] || "", "x-jg": "1" },
+      headers: { cookie: cookies[who] || "", "x-jg": "1", "x-jg-state": "1" },
       body,
     });
-    assert.equal(r.status, expected, await r.text());
+    const data = await r.json();
+    assert.equal(r.status, expected, data.error);
+    if (expected === 200 && action !== "logout") {
+      assert.equal(data.user.name, who === "a" ? "Admin" : who);
+      assert.equal(data.user.hash, undefined);
+      if (who === "Mitglied") assert.deepEqual(data.entries, []);
+      if (action === "event")
+        assert.ok(data.events.some((e) => e.name === params.name));
+    }
     if (r.headers.has("set-cookie"))
       cookies[who] = r.headers.get("set-cookie").split(";")[0];
   }

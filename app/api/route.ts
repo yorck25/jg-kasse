@@ -72,61 +72,37 @@ async function handle(
   check(Number.isInteger(year) && year >= 1900 && year <= 9999);
   const prefix = year + "-%";
   const token = req.cookies.get("jg")?.value || "";
-  const user = (await one(
-    "SELECT id,name,role FROM users JOIN sessions ON uid=id WHERE token=? AND expires>?",
-    token,
-    Date.now(),
-  )) as User | undefined;
-  const setup = !(await one("SELECT id FROM users LIMIT 1"));
+  const user = token
+    ? ((await one(
+        "SELECT id,name,role FROM users JOIN sessions ON uid=id WHERE token=? AND expires>?",
+        token,
+        Date.now(),
+      )) as User | undefined)
+    : undefined;
   const admin = user?.role === roles[0],
     member = user?.role === roles[2];
   const action = field("action"),
     id = Number(field("id"));
-  const audit = await one("SELECT * FROM audits WHERE year=?", year);
+  const setup =
+    !user &&
+    (!action || action === "setup") &&
+    !(await one("SELECT id FROM users LIMIT 1"));
   if (setup && process.env.DATABASE_URL) throw new Error("Missing admin");
-  const response = NextResponse.json({ ok: true });
-  if (!action) {
-    check(req.method === "GET");
-    if (!user) return NextResponse.json({ setup });
-    const file = req.nextUrl.searchParams.get("file");
-    if (file) {
-      check(!member);
-      const row = await one(
-        "SELECT mime,attachment FROM entries WHERE id=?",
-        file,
-      );
-      check(row?.attachment);
-      return new Response(
-        new Blob([Buffer.from(row.attachment as Uint8Array)]).stream(),
-        {
-          headers: {
-            "Content-Type": String(row.mime),
-            "Content-Disposition":
-              'attachment; filename="Beleg.' +
-              String(row.mime).split("/")[1] +
-              '"',
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, no-store",
-          },
-        },
-      );
-    }
-    if (req.nextUrl.searchParams.has("archive")) {
-      check(admin || user.role === roles[1], "Keine Berechtigung.");
-      const receipts =
-        await all(`SELECT b.id,b.event,e.name AS folder,b.title,b.day,b.category,b.amount,b.status,b.person,b.method,b.mime, b.attachment IS NOT NULL AS file
-      FROM entries b JOIN events e ON e.id=b.event
-      WHERE b.attachment IS NOT NULL OR b.amount<0 ORDER BY b.day DESC,b.id DESC`);
-      return NextResponse.json(
-        { receipts },
-        { headers: { "Cache-Control": "private, no-store" } },
-      );
-    }
+  const withState = req.headers.get("x-jg-state") === "1";
+  async function saved(current = user) {
+    if (!withState) return NextResponse.json({ ok: true });
+    check(current);
+    return ledger(current);
+  }
+  async function ledger(current: User) {
+    const admin = current.role === roles[0],
+      member = current.role === roles[2];
+    const audit = await one("SELECT * FROM audits WHERE year=?", year);
     const visible = !member || audit?.closed;
     return NextResponse.json(
       {
-        user,
-        setup,
+        user: current,
+        setup: false,
         years: (
           await all(
             member
@@ -170,8 +146,48 @@ async function handle(
       { headers: { "Cache-Control": "private, no-store" } },
     );
   }
+  if (!action) {
+    check(req.method === "GET");
+    if (!user) return NextResponse.json({ setup });
+    const file = req.nextUrl.searchParams.get("file");
+    if (file) {
+      check(!member);
+      const row = await one(
+        "SELECT mime,attachment FROM entries WHERE id=?",
+        file,
+      );
+      check(row?.attachment);
+      return new Response(
+        new Blob([Buffer.from(row.attachment as Uint8Array)]).stream(),
+        {
+          headers: {
+            "Content-Type": String(row.mime),
+            "Content-Disposition":
+              'attachment; filename="Beleg.' +
+              String(row.mime).split("/")[1] +
+              '"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+          },
+        },
+      );
+    }
+    if (req.nextUrl.searchParams.has("archive")) {
+      check(admin || user.role === roles[1], "Keine Berechtigung.");
+      const receipts =
+        await all(`SELECT b.id,b.event,e.name AS folder,b.title,b.day,b.category,b.amount,b.status,b.person,b.method,b.mime, b.attachment IS NOT NULL AS file
+      FROM entries b JOIN events e ON e.id=b.event
+      WHERE b.attachment IS NOT NULL OR b.amount<0 ORDER BY b.day DESC,b.id DESC`);
+      return NextResponse.json(
+        { receipts },
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+    return ledger(user);
+  }
   if (action === "logout") {
     await run("DELETE FROM sessions WHERE token=?", token);
+    const response = NextResponse.json({ ok: true, setup: false });
     response.cookies.delete("jg");
     return response;
   }
@@ -200,7 +216,7 @@ async function handle(
         );
         await run("UPDATE users SET name=?,role=? WHERE id=?", name, role, id);
         await run("DELETE FROM sessions WHERE uid=? AND token<>?", id, token);
-        if (!pass) return response;
+        if (!pass) return saved(id === user?.id ? { ...user, name } : user);
       }
       check(pass.length >= 10, "Mindestens 10 Zeichen erforderlich.");
       const salt = random(),
@@ -215,7 +231,8 @@ async function handle(
           salt,
           hash,
         );
-      if (action === "user") return response;
+      if (action === "user")
+        return saved(id === user?.id ? { ...user, name } : user);
     }
     const account = await one(
       "SELECT * FROM users WHERE lower(name)=lower(?)",
@@ -238,6 +255,11 @@ async function handle(
       Number(account.id),
       Date.now() + 43200000,
     );
+    const response = await saved({
+      id: Number(account.id),
+      name: String(account.name),
+      role: String(account.role),
+    });
     response.cookies.set("jg", key, {
       httpOnly: true,
       sameSite: "strict",
@@ -251,13 +273,14 @@ async function handle(
   if (action === "deleteUser") {
     check(admin && id !== user.id);
     await run("DELETE FROM users WHERE id=?", id);
-    return response;
+    return saved();
   }
   if (action === "reopen") {
     check(admin);
     await run("UPDATE audits SET closed=0 WHERE year=?", year);
-    return response;
+    return saved();
   }
+  const audit = await one("SELECT * FROM audits WHERE year=?", year);
   check(!audit?.closed, "Das Jahr ist abgeschlossen.");
   if (action === "tills") {
     check(admin, "Nur der Kassenwart kann Kassen einrichten.");
@@ -298,7 +321,7 @@ async function handle(
         tillCounts("closing_counts" + i, closing),
       );
     }
-    return response;
+    return saved();
   }
   if (action === "audit") {
     check(admin);
@@ -353,7 +376,7 @@ async function handle(
       money("bank"),
       closed,
     );
-    return response;
+    return saved();
   }
   if (action === "deleteEvent" || action === "deleteEntry") {
     check(admin);
@@ -374,7 +397,7 @@ async function handle(
       id,
       prefix,
     );
-    return response;
+    return saved();
   }
   const day = required("day");
   check(
@@ -401,7 +424,7 @@ async function handle(
         required("name"),
         day,
       );
-    return response;
+    return saved();
   }
   check(action === "entry");
   const event = Number(required("event")),
@@ -468,7 +491,7 @@ async function handle(
       mime,
       bytes,
     );
-  return response;
+  return saved();
 }
 function failure(error: unknown) {
   if (error instanceof InputError)
