@@ -53,7 +53,10 @@ try {
   }
   const day = "2026-03-01";
   await post("a", "event", { day, name: "Zeltlager" });
-  await post("Schäffer", "event", { day, name: "Test" }, 400);
+  await post("Schäffer", "event", { day: "2026-01-01", name: "Test" });
+  await post("Schäffer", "event", { id: 2, day, name: "Änderung" }, 400);
+  await post("Schäffer", "deleteEvent", { id: 2 }, 400);
+  await post("Mitglied", "event", { day, name: "Test" }, 400);
   const entry = {
     day,
     event: 1,
@@ -106,6 +109,19 @@ try {
   });
   assert.deepEqual((await get("Mitglied")).events, []);
   await post("a", "audit", audit);
+  await post("Schäffer", "event", { day, name: "Gesperrt" }, 400);
+  const archive = (who) =>
+    fetch(url.replace("2026", "2025") + "&archive=1", {
+      headers: { cookie: cookies[who] },
+    });
+  assert.equal((await archive("Mitglied")).status, 400);
+  for (const who of ["a", "Schäffer"]) {
+    const { receipts } = await (await archive(who)).json();
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].folder, "Zeltlager");
+    assert.equal(receipts[0].attachment, undefined);
+    assert.equal(receipts[0].mime, "application/pdf");
+  }
   const report = await get("Mitglied");
   assert.equal(report.events[0].income - report.events[0].cost, 275);
   assert.deepEqual(report.entries, []);

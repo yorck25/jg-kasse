@@ -1,9 +1,11 @@
 "use client";
 import { useSearchParams } from "next/navigation";
+import ReceiptArchive from "./receipt-archive";
 import PdfPreview from "./pdf-preview";
 import { useEffect, useState, type FormEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
+  Archive,
   Landmark,
   Plus,
   CalendarDays,
@@ -17,6 +19,7 @@ import {
   Printer,
   Pencil,
   Trash2,
+  ChevronRight,
   ArrowLeft,
   ArrowRight,
   Paperclip,
@@ -46,8 +49,24 @@ const pages = [
   "Kassenprüfung",
   "Jahresbericht",
   "Nutzer",
+  "Archiv",
 ];
-const icons = [CalendarDays, ReceiptText, ClipboardCheck, ChartColumn, Users];
+const compactPages = [
+  "Events",
+  "Buchungen",
+  "Prüfung",
+  "Bericht",
+  "Nutzer",
+  "Archiv",
+];
+const icons = [
+  CalendarDays,
+  ReceiptText,
+  ClipboardCheck,
+  ChartColumn,
+  Users,
+  Archive,
+];
 const brand = (
   <strong className="brand">
     <Landmark />
@@ -74,6 +93,7 @@ const sections = [
   "kassenpruefung",
   "jahresbericht",
   "nutzer",
+  "archiv",
 ];
 
 function route(year: number, tab: number, event: number) {
@@ -82,6 +102,7 @@ function route(year: number, tab: number, event: number) {
   url.searchParams.set("bereich", sections[tab]);
   if (event) url.searchParams.set("event", String(event));
   else url.searchParams.delete("event");
+  if (tab !== 5) url.searchParams.delete("ordner");
   return url.href;
 }
 
@@ -284,6 +305,7 @@ function Ledger({
         required
         type="number"
         step=".01"
+        inputMode="decimal"
         min={key === "amount" ? 0.01 : undefined}
         placeholder="0,00"
         name={key}
@@ -384,13 +406,17 @@ function Ledger({
             return i === 4 && !admin ? null : (
               <button
                 key={i}
+                aria-label={name}
+                aria-current={tab === i ? "page" : undefined}
                 className={tab === i ? "active" : "plain"}
                 onClick={() => {
                   navigate(i);
+                  window.scrollTo(0, 0);
                 }}
               >
                 <Icon />
-                {name}
+                <span className="full-label">{name}</span>
+                <span className="short-label">{compactPages[i]}</span>
               </button>
             );
           })}
@@ -418,9 +444,9 @@ function Ledger({
             ) : (
               pages[tab]
             )}{" "}
-            {tab === 3 && year}
+            {tab === 3 && <span className="report-year">{year}</span>}
           </h1>
-          {!detail && tab !== 4 && (
+          {!detail && tab < 4 && (
             <select
               aria-label="Jahr"
               value={year}
@@ -445,7 +471,7 @@ function Ledger({
             </select>
           )}
           {detail && edit && controls("Event", detail)}
-          {!detail && tab === 0 && edit && (
+          {!detail && tab === 0 && !locked && (admin || role === roles[1]) && (
             <button onClick={() => open("event")}>
               <Plus />
               Event anlegen
@@ -471,13 +497,20 @@ function Ledger({
           )}
         </div>
         {!modal && warning}
-        {locked && tab !== 4 && (
-          <p>Abgeschlossen · für Mitglieder freigegeben</p>
-        )}
+        {locked && tab < 4 && <p>Abgeschlossen · für Mitglieder freigegeben</p>}
         {member && !locked ? (
           <article>Für {year} ist noch kein Jahresbericht freigegeben.</article>
         ) : (
           <>
+            {tab === 5 && (
+              <ReceiptArchive
+                url={url}
+                onEvent={(id, year) => {
+                  navigate(0, id, year);
+                  window.scrollTo(0, 0);
+                }}
+              />
+            )}
             {[0, 2, 3].includes(tab) && stats}
             {!detail && (tab === 0 || tab === 3) && (
               <article className="table">
@@ -505,15 +538,16 @@ function Ledger({
                               }}
                             >
                               {e.name}
+                              <ChevronRight className="event-chevron" />
                             </button>
                           ) : (
                             e.name
                           )}
                           <small>{date(e.day)}</small>
                         </td>
-                        <td>{euro(e.income)}</td>
-                        <td>{euro(e.cost)}</td>
-                        <td>
+                        <td data-label="Einnahmen">{euro(e.income)}</td>
+                        <td data-label="Ausgaben">{euro(e.cost)}</td>
+                        <td data-label="Ergebnis">
                           <b>{euro(e.income - e.cost)}</b>
                         </td>
                         {tab === 0 && edit && <td>{controls("Event", e)}</td>}
@@ -592,7 +626,7 @@ function Ledger({
                   </>
                 )}
                 {rows.map((b) => (
-                  <article className="row" key={b.id}>
+                  <article className="row booking" key={b.id}>
                     <div>
                       <b>{b.title}</b>
                       <small>
@@ -609,12 +643,16 @@ function Ledger({
                       {b.person}
                       <small>{b.method}</small>
                     </div>
-                    <b>{euro(b.amount)}</b>
+                    <b className={b.amount > 0 ? "credit" : "debit"}>
+                      {euro(b.amount)}
+                    </b>
                     {b.mime === "application/pdf" ? (
                       <PdfPreview title={b.title} url={url + "&file=" + b.id} />
                     ) : (
                       !!b.file && (
                         <a
+                          className="download"
+                          aria-label="Beleg herunterladen"
                           title="Beleg herunterladen"
                           href={url + "&file=" + b.id}
                         >
@@ -629,7 +667,7 @@ function Ledger({
                   <article>
                     {events.length
                       ? "Noch keine Buchungen."
-                      : "Zuerst muss der Kassenwart ein Event anlegen."}
+                      : "Lege zuerst unter Events ein Event an."}
                   </article>
                 )}
               </>
@@ -660,7 +698,7 @@ function Ledger({
             )}
             {tab === 4 &&
               users.map((u) => (
-                <article key={u.id} className="row">
+                <article key={u.id} className="row person">
                   <b>{u.name}</b>
                   {u.role}
                   {controls("User", u)}
@@ -681,20 +719,22 @@ function Ledger({
             className={modal === "audit" ? "dialog audit-dialog" : "dialog"}
             aria-describedby={undefined}
           >
-            <Dialog.Close className="plain close" aria-label="Schließen">
-              <X />
-            </Dialog.Close>
-            <Dialog.Title>
-              {
+            <div className="dialog-heading">
+              <Dialog.Title>
                 {
-                  event: "Event",
-                  entry: admin ? "Buchung" : "Beleg einreichen",
-                  audit: "Kassenprüfung",
-                  user: "Nutzer",
-                }[modal]
-              }{" "}
-              {modal !== "user" && year}
-            </Dialog.Title>
+                  {
+                    event: "Event",
+                    entry: admin ? "Buchung" : "Beleg einreichen",
+                    audit: "Kassenprüfung",
+                    user: "Nutzer",
+                  }[modal]
+                }{" "}
+                {modal !== "user" && year}
+              </Dialog.Title>
+              <Dialog.Close className="plain close" aria-label="Schließen">
+                <X />
+              </Dialog.Close>
+            </div>
             <form onSubmit={submit(modal, id)}>
               {modal === "event" && (
                 <>
@@ -934,6 +974,7 @@ function CashCounter({ audit, counts }: Pick<Data, "audit" | "counts">) {
           required
           type="number"
           step=".01"
+          inputMode="decimal"
           name="bank"
           placeholder="0,00"
           value={bank}

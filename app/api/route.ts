@@ -82,6 +82,17 @@ async function handle(
         },
       );
     }
+    if (req.nextUrl.searchParams.has("archive")) {
+      check(admin || user.role === roles[1], "Keine Berechtigung.");
+      const receipts =
+        await all(`SELECT b.id,b.event,e.name AS folder,b.title,b.day,b.category,b.amount,b.status,b.person,b.method,b.mime, b.attachment IS NOT NULL AS file
+      FROM entries b JOIN events e ON e.id=b.event
+      WHERE b.attachment IS NOT NULL OR b.amount<0 ORDER BY b.day DESC,b.id DESC`);
+      return NextResponse.json(
+        { receipts },
+        { headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     const visible = !member || audit?.closed;
     return NextResponse.json(
       {
@@ -279,7 +290,10 @@ async function handle(
       new Date(day).toISOString().slice(0, 10) === day,
   );
   if (action === "event") {
-    check(admin);
+    check(
+      admin || (user.role === roles[1] && id === 0),
+      "Nur der Kassenwart darf Events bearbeiten.",
+    );
     if (id)
       await run(
         "UPDATE events SET name=?,day=? WHERE id=? AND day LIKE ?",
