@@ -181,7 +181,11 @@ function Ledger({
         body: form,
       });
       if (!r.ok) {
-        setError((await r.json()).error);
+        setError(
+          r.status === 413
+            ? "Datei zu groß für den Server. Bitte einen kleineren Beleg wählen."
+            : (await r.json()).error,
+        );
         return;
       }
       const d = await (await fetch(url)).json();

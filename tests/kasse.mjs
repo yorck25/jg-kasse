@@ -14,7 +14,12 @@ const server = spawn(
     "36487",
   ],
   {
-    env: { ...process.env, KASSE_DIR: mkdtempSync(tmpdir() + "/jg-test-") },
+    env: {
+      ...process.env,
+      DATABASE_URL: "",
+      VERCEL: "",
+      KASSE_DIR: mkdtempSync(tmpdir() + "/jg-test-"),
+    },
     stdio: ["ignore", "pipe", "inherit"],
   },
 );
