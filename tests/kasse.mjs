@@ -129,6 +129,7 @@ try {
     400,
   );
   await post("Schäffer", "entry", own);
+  assert.equal((await get("a")).events[0].cost, 725);
   const expense = (await get("a")).entries.find((e) => e.id === 2);
   assert.equal(expense.uploader, "Schäffer");
   assert.equal(expense.person, "Schäffer");
@@ -144,7 +145,7 @@ try {
     "Admin",
   );
   await post("a", "deleteEntry", { id: 1 });
-  assert.equal((await get("a")).events[0].cost, 0);
+  assert.equal((await get("a")).events[0].cost, 725);
   const counts = Object.fromEntries(
     [
       1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000,
@@ -169,6 +170,7 @@ try {
     person: "Schäffer",
     method: "Bar",
   });
+  assert.equal((await get("a")).events[0].cost, 725);
   await post("a", "entry", {
     ...entry,
     title: "Eintritt",
@@ -221,6 +223,53 @@ try {
   });
   assert.equal((await get("a")).events[0].income, 18510);
   assert.equal((await get("a")).events[1].income, 0);
+  const partner = "Bierberger Mädchen";
+  const shared = {
+    id: 1,
+    day,
+    name: "Zeltlager",
+    mode: "shared",
+    partner,
+    partnerIncome: 50,
+    partnerCost: 20,
+    paid: 0,
+    direction: "out",
+  };
+  await post("Schäffer", "event", { ...shared, id: 0 }, 400);
+  await post("a", "event", { ...shared, partnerCost: -1 }, 400);
+  await post("a", "event", shared);
+  const current = async () => (await get("a")).events[0];
+  const changeSplit = async (changes) => {
+    const s = (await current()).split;
+    const previousSplit = JSON.stringify([
+      s.partner,
+      s.partner_income,
+      s.partner_cost,
+      s.paid,
+    ]);
+    await post("a", "event", { ...shared, previousSplit, ...changes });
+  };
+  // 177.85 + 30.00 = 207.85, JG keeps the odd cent.
+  const split = await current();
+  assert.equal(split.income - split.cost, 10393);
+  assert.equal(split.remaining, 7392);
+  await changeSplit({ paid: 20 });
+  assert.equal((await current()).remaining, 5392);
+  await changeSplit({ partnerIncome: 300, partnerCost: 0 });
+  assert.equal((await current()).remaining, -6108);
+  await changeSplit({ partnerIncome: 0, partnerCost: 300 });
+  const loss = await current();
+  assert.equal(loss.income - loss.cost, -6108);
+  await changeSplit({ mode: "solo", removePartner: "on" });
+  assert.equal((await current()).cost, 725);
+  assert.equal((await current()).income, 18510);
+  await post("a", "event", {
+    ...shared,
+    id: 2,
+    day: "2026-01-01",
+    name: "Test",
+    partnerCost: 50,
+  });
   await post("a", "audit", audit);
   await post("a", "tills", { ...closed, previous: await previous() }, 400);
   await post("Schäffer", "event", { day, name: "Gesperrt" }, 400);
@@ -242,6 +291,8 @@ try {
   assert.equal((await notes("Schäffer", 1))[0].done, 1);
   const report = await get("Mitglied");
   assert.equal(report.events[0].income - report.events[0].cost, 17785);
+  assert.equal(report.events[1].shared, true);
+  assert.equal(report.events[1].split, undefined);
   assert.deepEqual(report.entries, []);
   assert.deepEqual(report.tills, []);
   assert.equal(report.audit.cash, 2230);

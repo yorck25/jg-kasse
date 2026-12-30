@@ -1,6 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { Pool } from "pg";
+const partnerSchema = `CREATE TABLE IF NOT EXISTS event_partners(
+ event INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+ partner TEXT NOT NULL, partner_income BIGINT NOT NULL CHECK(partner_income>=0),
+ partner_cost BIGINT NOT NULL CHECK(partner_cost>=0), paid BIGINT NOT NULL DEFAULT 0)`;
 const notesSchema = `CREATE TABLE IF NOT EXISTS event_notes(
  id TEXT PRIMARY KEY, event INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
  author_id INTEGER REFERENCES users(id) ON DELETE SET NULL, author TEXT NOT NULL,
@@ -26,6 +30,7 @@ CREATE TABLE IF NOT EXISTS cash_counts(year INTEGER PRIMARY KEY,counts TEXT NOT 
 CREATE TABLE IF NOT EXISTS audits(year INTEGER PRIMARY KEY,opening INTEGER,cash INTEGER,bank INTEGER,closed INTEGER);`);
   db.exec(tillSchema);
   db.exec(notesSchema);
+  db.exec(partnerSchema);
   if (
     !db
       .prepare("PRAGMA table_info(entries)")
@@ -55,7 +60,7 @@ async function ensureSchema(pool: Pool) {
     if (
       (
         await client.query(
-          "SELECT 1 FROM information_schema.columns WHERE table_schema='jg_kasse' AND table_name='event_tills' AND column_name='opening_counts' AND to_regclass('jg_kasse.event_notes') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='jg_kasse' AND table_name='entries' AND column_name='uploader')",
+          "SELECT 1 FROM information_schema.columns WHERE table_schema='jg_kasse' AND table_name='event_tills' AND column_name='opening_counts' AND to_regclass('jg_kasse.event_partners') IS NOT NULL AND to_regclass('jg_kasse.event_notes') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='jg_kasse' AND table_name='entries' AND column_name='uploader')",
         )
       ).rowCount
     )
@@ -79,6 +84,7 @@ async function ensureSchema(pool: Pool) {
         "ALTER TABLE event_tills ADD COLUMN IF NOT EXISTS opening_counts TEXT, ADD COLUMN IF NOT EXISTS closing_counts TEXT",
       );
     await client.query(notesSchema);
+    await client.query(partnerSchema);
     await client.query(
       "ALTER TABLE entries ADD COLUMN IF NOT EXISTS uploader TEXT",
     );

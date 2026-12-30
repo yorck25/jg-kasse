@@ -35,6 +35,8 @@ import {
   coins,
   notes,
   cashTotal,
+  splitResult,
+  type Partnership,
   type Counts,
   type Till,
   type Data,
@@ -106,6 +108,14 @@ function route(year: number, tab: number, event: number) {
   url.searchParams.set("bereich", sections[tab]);
   if (event) url.searchParams.set("event", String(event));
   else url.searchParams.delete("event");
+  if (
+    tab !== 0 ||
+    !event ||
+    Number(new URL(window.location.href).searchParams.get("event")) !== event
+  ) {
+    url.searchParams.delete("art");
+    url.searchParams.delete("kategorie");
+  }
   if (tab !== 5) url.searchParams.delete("ordner");
   return url.href;
 }
@@ -138,6 +148,7 @@ function Ledger({
   page: number;
   eventId: number;
 }) {
+  const [bookingView, resetBookingView] = useState(0);
   const [data, setData] = useState<Data>(),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -277,8 +288,14 @@ function Ledger({
     locked = !!audit?.closed,
     edit = admin && !locked;
   const detail = tab === 0 ? events.find((e) => e.id === filter) : undefined;
-  const income = detail?.income ?? events.reduce((a, b) => a + b.income, 0),
-    cost = detail?.cost ?? events.reduce((a, b) => a + b.cost, 0),
+  const combined = detail?.split ? splitResult(detail.split) : undefined;
+  const shared = events.some((e) => e.shared);
+  const income =
+      combined?.income ??
+      detail?.income ??
+      events.reduce((a, b) => a + b.income, 0),
+    cost =
+      combined?.cost ?? detail?.cost ?? events.reduce((a, b) => a + b.cost, 0),
     net = income - cost;
   const actual = audit ? audit.bank + audit.cash : 0;
   const event = events.find((e) => e.id === id),
@@ -355,6 +372,43 @@ function Ledger({
       </div>
     );
   }
+  const renderEntry = (b: Entry) => (
+    <article className="row booking" key={b.id}>
+      <div>
+        <b>{b.title}</b>
+        <small>
+          {date(b.day)} ·{" "}
+          {!detail && events.find((e) => e.id === b.event)?.name + " · "}
+          {b.category}
+        </small>
+        {!!b.file && <small>Hochgeladen von {b.uploader || "Unbekannt"}</small>}
+      </div>
+      <div>
+        {b.status}
+        {b.person && (b.status === states[2] ? " an " : " durch ")}
+        {b.person}
+        <small>
+          {b.status === states[1] ? "Erstattung ausstehend" : b.method}
+        </small>
+      </div>
+      <BookingAmount amount={b.amount} kind={bookingKind(b)} />
+      {b.mime === "application/pdf" ? (
+        <PdfPreview title={b.title} url={url + "&file=" + b.id} />
+      ) : (
+        !!b.file && (
+          <a
+            className="download"
+            aria-label="Beleg herunterladen"
+            title="Beleg herunterladen"
+            href={url + "&file=" + b.id}
+          >
+            <Paperclip />
+          </a>
+        )
+      )}
+      {edit && controls("Entry", b)}
+    </article>
+  );
   const rows = entries.filter((b) => !filter || b.event === filter);
   const tills = data.tills.filter((t) => t.event === detail?.id);
   const reimbursements = new Map<string, number>();
@@ -364,16 +418,45 @@ function Ledger({
         row.person,
         (reimbursements.get(row.person) ?? 0) - row.amount,
       );
-  const pending = rows.filter(
-    (b) => b.status === states[0] || b.status === states[1],
+  const pending = rows.filter((b) => b.status === states[0]);
+  // Private advances reduce the result before money leaves the club's accounts.
+  const advances = Array.from(reimbursements.values()).reduce(
+    (sum, amount) => sum + amount,
+    0,
   );
+  const partnerBalance = events.reduce((sum, e) => sum + e.remaining, 0);
+  const expectedBalance =
+    (audit?.opening ?? 0) + net + advances + partnerBalance;
   const outstanding = pending.reduce((sum, b) => sum - b.amount, 0);
   const stats = (
     <div className="stats">
-      {["Einnahmen", "Ausgaben", "Ergebnis"].map((s, i) => {
+      {[
+        "Einnahmen",
+        "Ausgaben",
+        combined
+          ? "Gemeinsames Ergebnis"
+          : shared && !detail
+            ? "Ergebnis JG"
+            : "Ergebnis",
+      ].map((s, i) => {
         const Icon = [ArrowDownLeft, ArrowUpRight, Wallet][i];
         return (
           <article key={s}>
+            {detail && (
+              <button
+                className="stat-jump"
+                aria-label={s + " anzeigen"}
+                onClick={() => {
+                  setBookingFilter(["einnahmen", "ausgaben", "alle"][i], "");
+                  resetBookingView((version) => version + 1);
+                  requestAnimationFrame(() => {
+                    const list = document.getElementById("event-bookings");
+                    list?.focus({ preventScroll: true });
+                    list?.scrollIntoView({ block: "start" });
+                  });
+                }}
+              />
+            )}
             <span>
               <Icon />
               {s}
@@ -388,11 +471,16 @@ function Ledger({
     <article className="review">
       {[
         ["Anfangsbestand", audit.opening],
-        ["Sollbestand", audit.opening + net],
+        ...(advances || partnerBalance ? [["Ergebnis JG", net]] : []),
+        ...(advances ? [["Noch zu erstatten (+)", advances]] : []),
+        ...(partnerBalance
+          ? [["Offener Vereinsausgleich", partnerBalance]]
+          : []),
+        ["Sollbestand", expectedBalance],
         ["Bargeld", audit.cash],
         ["Konto", audit.bank],
         ["Istbestand", actual],
-        ["Differenz", actual - audit.opening - net],
+        ["Differenz", actual - expectedBalance],
       ].map(([k, v]) => (
         <div key={k}>
           {k}
@@ -530,6 +618,18 @@ function Ledger({
               />
             )}
             {[0, 2, 3].includes(tab) && stats}
+            {!detail && shared && [0, 2, 3].includes(tab) && (
+              <p>
+                Die JG-Summen enthalten bei 50/50-Events den jeweiligen
+                Ausgleich als Einnahme oder Ausgabe.
+              </p>
+            )}
+            {detail?.split && (
+              <SplitSummary
+                data={detail.split}
+                edit={edit ? () => open("event", detail.id) : undefined}
+              />
+            )}
             {!detail && (tab === 0 || tab === 3) && (
               <article className="table">
                 <table>
@@ -561,7 +661,10 @@ function Ledger({
                           ) : (
                             e.name
                           )}
-                          <small>{date(e.day)}</small>
+                          <small>
+                            {date(e.day)}
+                            {e.shared ? " · 50/50" : ""}
+                          </small>
                         </td>
                         <td data-label="Einnahmen">{euro(e.income)}</td>
                         <td data-label="Ausgaben">{euro(e.cost)}</td>
@@ -670,13 +773,12 @@ function Ledger({
                     )}
                     {pending.length > 0 && (
                       <aside className="event-pending">
-                        <b>Noch offen · {euro(outstanding)}</b>
+                        <b>Noch unbezahlt · {euro(outstanding)}</b>
                         <span>
                           {pending.length === 1
                             ? "Eine Rechnung ist"
                             : pending.length + " Rechnungen sind"}{" "}
-                          noch nicht in den Ausgaben enthalten. Dazu zählen auch
-                          ausstehende Erstattungen.
+                          noch nicht in den Ausgaben enthalten.
                         </span>
                       </aside>
                     )}
@@ -686,7 +788,6 @@ function Ledger({
                       user={user}
                       locked={locked}
                     />
-                    <h2>Buchungen und Belege</h2>
                   </>
                 ) : (
                   <>
@@ -703,14 +804,15 @@ function Ledger({
                       ))}
                     </select>
                     <p>
-                      Erhaltene und privat bezahlte Rechnungen zählen erst bei
-                      Zahlung aus der Kasse oder Erstattung zur Bilanz.
+                      Privat bezahlte Rechnungen zählen sofort als Ausgabe. Die
+                      Erstattung ändert nur den Kassenbestand.
                     </p>
                   </>
                 )}
                 {reimbursements.size > 0 && (
                   <article className="review">
-                    <b>Offene Erstattungen</b>
+                    <b>Offene Erstattungen · {euro(advances)}</b>
+                    <small>Bereits in den Ausgaben enthalten.</small>
                     {Array.from(reimbursements, ([person, total]) => (
                       <div key={person}>
                         <span>{person}</span>
@@ -719,54 +821,18 @@ function Ledger({
                     ))}
                   </article>
                 )}
-                {rows.map((b) => (
-                  <article className="row booking" key={b.id}>
-                    <div>
-                      <b>{b.title}</b>
-                      <small>
-                        {date(b.day)} ·{" "}
-                        {!detail &&
-                          events.find((e) => e.id === b.event)?.name + " · "}
-                        {b.category}
-                      </small>
-                      {!!b.file && (
-                        <small>
-                          Hochgeladen von {b.uploader || "Unbekannt"}
-                        </small>
-                      )}
-                    </div>
-                    <div>
-                      {b.status}
-                      {b.person &&
-                        (b.status === states[2] ? " an " : " durch ")}
-                      {b.person}
-                      <small>
-                        {b.status === states[1]
-                          ? "Erstattung ausstehend"
-                          : b.method}
-                      </small>
-                    </div>
-                    <b className={b.amount > 0 ? "credit" : "debit"}>
-                      {euro(b.amount)}
-                    </b>
-                    {b.mime === "application/pdf" ? (
-                      <PdfPreview title={b.title} url={url + "&file=" + b.id} />
-                    ) : (
-                      !!b.file && (
-                        <a
-                          className="download"
-                          aria-label="Beleg herunterladen"
-                          title="Beleg herunterladen"
-                          href={url + "&file=" + b.id}
-                        >
-                          <Paperclip />
-                        </a>
-                      )
-                    )}
-                    {edit && controls("Entry", b)}
-                  </article>
-                ))}
-                {!rows.length && (
+                {detail ? (
+                  <EventBookings
+                    key={detail.id + ":" + bookingView}
+                    detail={detail}
+                    rows={rows}
+                    tills={tills}
+                    renderEntry={renderEntry}
+                  />
+                ) : (
+                  rows.map(renderEntry)
+                )}
+                {!detail && !rows.length && (
                   <article>
                     {events.length
                       ? "Noch keine Buchungen."
@@ -850,6 +916,7 @@ function Ledger({
                     <input name="name" required defaultValue={event?.name} />
                   </label>
                   {day(event?.day)}
+                  {admin && <SplitForm event={event} />}
                 </>
               )}
               {modal === "entry" && (
@@ -1342,5 +1409,424 @@ function TillForm({ tills, title }: { tills: Till[]; title: string }) {
         </div>
       </div>
     </>
+  );
+}
+
+function paymentLabel(partner: string, value: number) {
+  return value > 0
+    ? "JG zahlt an " + partner
+    : value < 0
+      ? partner + " zahlt an die JG"
+      : "Kein Ausgleich nötig";
+}
+
+function SplitSummary({
+  data,
+  edit,
+}: {
+  data: Partnership;
+  edit?: () => void;
+}) {
+  const result = splitResult(data);
+  return (
+    <article className="split-summary">
+      <h2>50/50 mit {data.partner}</h2>
+      <div className="split-grid">
+        <span />
+        <b>JG</b>
+        <b>{data.partner}</b>
+        <span>Einnahmen</span>
+        <span>{euro(data.ownIncome)}</span>
+        <span>{euro(data.partner_income)}</span>
+        <span>Ausgaben</span>
+        <span>{euro(data.ownCost)}</span>
+        <span>{euro(data.partner_cost)}</span>
+        <b>Anteil</b>
+        <b>{euro(result.share)}</b>
+        <b>{euro(result.partnerShare)}</b>
+      </div>
+      {data.paid !== 0 && (
+        <small>
+          Bereits {data.paid > 0 ? "gezahlt" : "erhalten"} ·{" "}
+          {euro(Math.abs(data.paid))}
+        </small>
+      )}
+      <div className="cash-summary">
+        {result.remaining === 0 ? (
+          "Vereine ausgeglichen"
+        ) : (
+          <div>
+            <span>{paymentLabel(data.partner, result.remaining)}</span>
+            <b>{euro(Math.abs(result.remaining))}</b>
+          </div>
+        )}
+      </div>
+      {edit && (
+        <button className="plain" onClick={edit}>
+          <Pencil />
+          Abrechnung bearbeiten
+        </button>
+      )}
+    </article>
+  );
+}
+
+function SplitForm({ event }: { event?: EventRow }) {
+  const original = event?.split;
+  const [shared, setShared] = useState(!!original);
+  const [partner, setPartner] = useState(original?.partner ?? "");
+  const [direction, setDirection] = useState(
+    (original?.paid ?? 0) < 0 ? "in" : "out",
+  );
+  const [amounts, setAmounts] = useState({
+    partnerIncome: String((original?.partner_income ?? 0) / 100),
+    partnerCost: String((original?.partner_cost ?? 0) / 100),
+    paid: String(Math.abs(original?.paid ?? 0) / 100),
+  });
+  const cents = (key: keyof typeof amounts) =>
+    Math.round(Number(amounts[key]) * 100);
+  const split = {
+    partner: partner.trim() || "Partnerverein",
+    ownIncome: original?.ownIncome ?? event?.income ?? 0,
+    ownCost: original?.ownCost ?? event?.cost ?? 0,
+    partner_income: cents("partnerIncome"),
+    partner_cost: cents("partnerCost"),
+    paid: cents("paid") * (direction === "out" ? 1 : -1),
+  };
+  const result = splitResult(split);
+  function amount(key: keyof typeof amounts, label: string) {
+    return (
+      <label>
+        {label} (€)
+        <input
+          type="number"
+          step=".01"
+          min="0"
+          max="999999999.99"
+          inputMode="decimal"
+          name={key}
+          required
+          value={amounts[key]}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setAmounts({ ...amounts, [key]: e.target.value })}
+        />
+      </label>
+    );
+  }
+  return (
+    <>
+      <input
+        type="hidden"
+        name="previousSplit"
+        value={
+          original
+            ? JSON.stringify([
+                original.partner,
+                original.partner_income,
+                original.partner_cost,
+                original.paid,
+              ])
+            : ""
+        }
+      />
+      <label>
+        Ergebnis aufteilen
+        <select
+          name="mode"
+          value={shared ? "shared" : "solo"}
+          onChange={(e) => setShared(e.target.value === "shared")}
+        >
+          <option value="solo">JG allein · 100 %</option>
+          <option value="shared">Zwei Vereine · 50/50</option>
+        </select>
+      </label>
+      {!shared && original && (
+        <label>
+          <input type="checkbox" name="removePartner" required /> Partnerbeträge
+          und erfassten Ausgleich entfernen
+        </label>
+      )}
+      {shared && (
+        <>
+          <label>
+            Partnerverein
+            <input
+              name="partner"
+              maxLength={150}
+              required
+              placeholder="z. B. Bierberger Mädchen"
+              value={partner}
+              onChange={(e) => setPartner(e.target.value)}
+            />
+          </label>
+          <small>
+            Hier nur die Summen des Partnervereins eintragen. Bereits bei der JG
+            erfasste Buchungen nicht erneut zählen.
+          </small>
+          <div className="pair">
+            {amount("partnerIncome", "Einnahmen Partner")}
+            {amount("partnerCost", "Ausgaben Partner")}
+          </div>
+          <div className="cash-summary" aria-live="polite">
+            <div>
+              Gemeinsames Ergebnis <b>{euro(result.total)}</b>
+            </div>
+            <div>
+              Anteil JG <b>{euro(result.share)}</b>
+            </div>
+            <div>
+              Anteil Partner <b>{euro(result.partnerShare)}</b>
+            </div>
+          </div>
+          <label>
+            Bereits erfolgter Ausgleich
+            <select
+              name="direction"
+              value={direction}
+              onChange={(e) => setDirection(e.target.value)}
+            >
+              <option value="out">JG hat gezahlt</option>
+              <option value="in">JG hat erhalten</option>
+            </select>
+          </label>
+          {amount("paid", "Bisher ausgeglichen")}
+          <small>
+            Bis zur Zahlung bei 0 lassen. Den Ausgleich nur hier erfassen, nicht
+            als zusätzliche Buchung.
+          </small>
+          <div className="cash-summary" aria-live="polite">
+            <div>
+              {paymentLabel(split.partner, result.remaining)}
+              <b>{euro(Math.abs(result.remaining))}</b>
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+const bookingTypes = [
+  ["alle", "Alle"],
+  ["einnahmen", "Einnahmen"],
+  ["ausgaben", "Ausgaben"],
+  ["unbezahlt", "Unbezahlt"],
+  ["auslagen", "Offene Erstattungen"],
+] as const;
+function bookingKind(b: Entry) {
+  return b.status === states[0]
+    ? "unbezahlt"
+    : b.amount > 0
+      ? "einnahmen"
+      : "ausgaben";
+}
+function setBookingFilter(kind: string, category: string) {
+  const url = new URL(location.href);
+  if (kind === "alle") url.searchParams.delete("art");
+  else url.searchParams.set("art", kind);
+  if (category) url.searchParams.set("kategorie", category);
+  else url.searchParams.delete("kategorie");
+  if (url.href !== location.href) history.replaceState(null, "", url.href);
+}
+function BookingAmount({ amount, kind }: { amount: number; kind: string }) {
+  const unpaid = kind === "unbezahlt";
+  return (
+    <b className={"booking-amount " + kind}>
+      <small>
+        {unpaid
+          ? "Unbezahlt"
+          : kind === "ausgaben"
+            ? "Ausgabe"
+            : amount < 0
+              ? "Kassenfehlbetrag"
+              : "Einnahme"}
+      </small>
+      {unpaid ? euro(Math.abs(amount)) : (amount > 0 ? "+" : "") + euro(amount)}
+    </b>
+  );
+}
+
+function EventBookings({
+  detail,
+  rows,
+  tills,
+  renderEntry,
+}: {
+  detail: EventRow;
+  rows: Entry[];
+  tills: Till[];
+  renderEntry: (row: Entry) => React.ReactNode;
+}) {
+  const params = useSearchParams();
+  const active =
+    bookingTypes.find(([value]) => value === params.get("art"))?.[0] ?? "alle";
+  const [query, setQuery] = useState("");
+  const items = rows.map((b) => ({
+    kind: bookingKind(b),
+    category: b.category,
+    amount: b.amount,
+    advance: b.status === states[1],
+    search: [
+      b.title,
+      b.category,
+      b.person,
+      b.method,
+      b.status,
+      b.uploader,
+      date(b.day),
+    ].join(" "),
+    render: () => renderEntry(b),
+  }));
+  function addTotal(
+    key: string,
+    title: string,
+    category: string,
+    description: string,
+    amount: number,
+    kind: "einnahmen" | "ausgaben",
+  ) {
+    items.push({
+      kind,
+      category,
+      amount,
+      advance: false,
+      search: [title, category, description].join(" "),
+      render: () => (
+        <article className="row booking" key={key}>
+          <div>
+            <b>{title}</b>
+            <small>{category}</small>
+          </div>
+          <div>{description}</div>
+          <BookingAmount amount={amount} kind={kind} />
+        </article>
+      ),
+    });
+  }
+  for (const t of tills)
+    if (t.closing !== null) {
+      addTotal(
+        "till" + t.slot,
+        t.name,
+        "Eventkassen",
+        euro(t.closing) + " − " + euro(t.opening) + " Wechselgeld",
+        t.closing - t.opening,
+        "einnahmen",
+      );
+    }
+  const partner = detail.split;
+  if (partner?.partner_income)
+    addTotal(
+      "partner-in",
+      partner.partner,
+      "Partnerverein",
+      "Einnahmen gesamt",
+      partner.partner_income,
+      "einnahmen",
+    );
+  if (partner?.partner_cost)
+    addTotal(
+      "partner-out",
+      partner.partner,
+      "Partnerverein",
+      "Ausgaben gesamt",
+      -partner.partner_cost,
+      "ausgaben",
+    );
+  const categories = [...new Set(items.map((item) => item.category))].sort(
+    (a, b) => a.localeCompare(b, "de"),
+  );
+  const category = categories.find((c) => c === params.get("kategorie")) ?? "";
+  const term = query.trim().toLocaleLowerCase("de");
+  const matches = items.filter(
+    (item) =>
+      (active === "alle" ||
+        active === item.kind ||
+        (active === "auslagen" && item.advance)) &&
+      (!category || item.category === category) &&
+      item.search.toLocaleLowerCase("de").includes(term),
+  );
+  const sum = matches.reduce(
+    (total, item) =>
+      total +
+      (item.kind === "unbezahlt"
+        ? active === "unbezahlt"
+          ? -item.amount
+          : 0
+        : item.amount),
+    0,
+  );
+  return (
+    <section id="event-bookings" tabIndex={-1}>
+      <h2>Buchungen und Belege</h2>
+      <div className="booking-filters" role="group" aria-label="Buchungsart">
+        {bookingTypes.map(([value, label]) => (
+          <button
+            type="button"
+            key={value}
+            aria-pressed={active === value}
+            onClick={() => setBookingFilter(value, category)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="booking-search">
+        <input
+          type="search"
+          aria-label="Buchungen durchsuchen"
+          placeholder="Beschreibung, Person oder Datum"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <select
+          aria-label="Kategorie filtern"
+          value={category}
+          onChange={(e) => setBookingFilter(active, e.target.value)}
+        >
+          <option value="">Alle Kategorien</option>
+          {categories.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </div>
+      <div className="booking-total" aria-live="polite">
+        <span>
+          {matches.length} {matches.length === 1 ? "Position" : "Positionen"}
+        </span>
+        <b>
+          {active === "alle"
+            ? "Ergebnis"
+            : active === "unbezahlt"
+              ? "Noch unbezahlt"
+              : "Summe"}{" "}
+          {euro(active === "ausgaben" || active === "auslagen" ? -sum : sum)}
+        </b>
+      </div>
+      {active === "alle" &&
+        matches.some((item) => item.kind === "unbezahlt") && (
+          <small>Unbezahlte Rechnungen sind im Ergebnis nicht enthalten.</small>
+        )}
+      {(query || category || active !== "alle") && (
+        <button
+          className="link"
+          onClick={() => {
+            setQuery("");
+            setBookingFilter("alle", "");
+          }}
+        >
+          Filter zurücksetzen
+        </button>
+      )}
+      {matches.length ? (
+        matches.map((item) => item.render())
+      ) : (
+        <article>
+          {items.length
+            ? "Keine passenden Positionen."
+            : "Noch keine Buchungen."}
+        </article>
+      )}
+    </section>
   );
 }

@@ -1228,3 +1228,133 @@ label.archive-search:not(.upload) {
 .event-notes .link {
   min-height: 44px;
 }
+.split-summary {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.split-summary h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.split-grid {
+  display: grid;
+  grid-template-columns: auto repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(13px, 3.45vw, 16px);
+}
+.split-grid > :not(:nth-child(3n + 1)) {
+  text-align: right;
+}
+.split-grid > :nth-last-child(-n + 3) {
+  border-top: 1px solid #dfe6e0;
+  padding-top: 8px;
+  color: #116452;
+}
+.split-summary .plain {
+  background: #edf5ee;
+  justify-self: start;
+}
+.cash-summary {
+  overflow-wrap: anywhere;
+}
+.stats article:has(.stat-jump) {
+  position: relative;
+}
+.stat-jump {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: inherit;
+}
+.stat-jump:hover {
+  background: #80b39920;
+}
+.stat-jump:focus-visible {
+  outline: 3px solid #d99035;
+  outline-offset: -4px;
+}
+.stats .stat-jump + span::after {
+  content: "›";
+  font-size: 19px;
+  line-height: 1;
+}
+#event-bookings {
+  scroll-margin-top: 16px;
+  outline: none;
+}
+.booking-filters,
+.booking-total {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.booking-filters button {
+  min-height: 44px;
+  background: white;
+  color: #31584e;
+  border-color: #d5dfda;
+  padding: 9px 13px;
+}
+.booking-filters button[aria-pressed="true"] {
+  background: #116452;
+  color: white;
+  border-color: #116452;
+}
+.booking-search {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+}
+.booking-search select {
+  text-overflow: ellipsis;
+}
+.booking-total {
+  justify-content: space-between;
+  margin: 16px 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+#event-bookings > .link {
+  margin: 0 0 8px;
+  min-height: 44px;
+}
+#event-bookings > small {
+  margin-bottom: 14px;
+}
+.booking-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.booking-amount small {
+  color: inherit;
+  font-weight: 500;
+}
+.booking-amount.einnahmen {
+  color: #116452;
+}
+.booking-amount.ausgaben {
+  color: #a24528;
+}
+.booking-amount.unbezahlt {
+  color: #865110;
+}
+@media screen and (max-width: 760px) {
+  .booking-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .booking-search select {
+    padding-right: 34px;
+  }
+  .booking-filters button {
+    flex: auto;
+    font-size: 13px;
+    padding: 8px;
+  }
+}

@@ -1,6 +1,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
+  splitResult,
   cashTotal,
   denominations,
   type Counts,
@@ -127,13 +128,37 @@ async function handle(
             ),
         audit: visible ? audit : undefined,
         events: visible
-          ? await all(
-              `SELECT e.*,
+          ? (
+              await all(
+                `SELECT e.*,p.partner,p.partner_income,p.partner_cost,p.paid,
               sum(CASE WHEN b.amount>0 THEN b.amount ELSE 0 END)
                 + coalesce((SELECT sum(t.closing-t.opening) FROM event_tills t WHERE t.event=e.id AND t.closing IS NOT NULL),0) income,
-              sum(CASE WHEN b.amount<0 AND b.status IN ('Erstattet','Direkt bezahlt') THEN -b.amount ELSE 0 END) cost
-              FROM events e LEFT JOIN entries b ON e.id=b.event WHERE e.day LIKE ? GROUP BY e.id ORDER BY e.day DESC`,
-              prefix,
+              sum(CASE WHEN b.amount<0 AND b.status IN ('Privat bezahlt','Erstattet','Direkt bezahlt') THEN -b.amount ELSE 0 END) cost
+              FROM events e LEFT JOIN entries b ON e.id=b.event LEFT JOIN event_partners p ON p.event=e.id
+              WHERE e.day LIKE ? GROUP BY e.id,p.partner,p.partner_income,p.partner_cost,p.paid ORDER BY e.day DESC`,
+                prefix,
+              )
+            ).map(
+              ({ partner, partner_income, partner_cost, paid, ...event }) => {
+                if (!partner) return { ...event, shared: false, remaining: 0 };
+                const split = {
+                  partner: String(partner),
+                  partner_income: Number(partner_income),
+                  partner_cost: Number(partner_cost),
+                  paid: Number(paid),
+                  ownIncome: Number(event.income),
+                  ownCost: Number(event.cost),
+                };
+                const { transfer, remaining } = splitResult(split);
+                return {
+                  ...event,
+                  shared: true,
+                  split: member ? undefined : split,
+                  remaining,
+                  income: split.ownIncome + Math.max(0, -transfer),
+                  cost: split.ownCost + Math.max(0, transfer),
+                };
+              },
             )
           : [],
         entries: member
@@ -447,6 +472,11 @@ async function handle(
     check(admin);
     if (action === "deleteEvent")
       check(
+        !(await one("SELECT 1 FROM event_partners WHERE event=?", id)),
+        "Bitte zuerst die Aufteilung des Events entfernen.",
+      );
+    if (action === "deleteEvent")
+      check(
         !(await one("SELECT 1 FROM event_tills WHERE event=?", id)),
         "Bitte zuerst die Kassen des Events entfernen.",
       );
@@ -475,20 +505,82 @@ async function handle(
       admin || (user.role === roles[1] && id === 0),
       "Nur der Kassenwart darf Events bearbeiten.",
     );
-    if (id)
+    const eventId =
+      id ||
+      Number(
+        (
+          await one(
+            "INSERT INTO events(name,day) VALUES(?,?) RETURNING id",
+            required("name"),
+            day,
+          )
+        )?.id,
+      );
+    if (id) {
+      check(
+        await one(
+          "SELECT id FROM events WHERE id=? AND day LIKE ?",
+          id,
+          prefix,
+        ),
+      );
       await run(
-        "UPDATE events SET name=?,day=? WHERE id=? AND day LIKE ?",
+        "UPDATE events SET name=?,day=? WHERE id=?",
         required("name"),
         day,
         id,
-        prefix,
       );
-    else
-      await run(
-        "INSERT INTO events(name,day) VALUES(?,?)",
-        required("name"),
-        day,
+    }
+    if (form.has("mode")) {
+      check(admin, "Nur der Kassenwart darf die Aufteilung ändern.");
+      const previous = await one(
+        "SELECT partner,partner_income,partner_cost,paid FROM event_partners WHERE event=?",
+        eventId,
       );
+      if (previous) {
+        check(
+          field("previousSplit") ===
+            JSON.stringify([
+              previous.partner,
+              previous.partner_income,
+              previous.partner_cost,
+              previous.paid,
+            ]),
+          "Die Abrechnung wurde inzwischen geändert. Bitte neu laden.",
+        );
+      } else check(!field("previousSplit"), "Bitte die Eventdaten neu laden.");
+      if (field("mode") === "shared") {
+        const income = money("partnerIncome"),
+          cost = money("partnerCost"),
+          paid = money("paid");
+        const direction = required("direction");
+        check(
+          income >= 0 &&
+            cost >= 0 &&
+            paid >= 0 &&
+            ["out", "in"].includes(direction),
+          "Bitte positive Beträge oder null eingeben.",
+        );
+        await run(
+          `INSERT INTO event_partners(event,partner,partner_income,partner_cost,paid) VALUES(?,?,?,?,?)
+        ON CONFLICT(event) DO UPDATE SET partner=excluded.partner,partner_income=excluded.partner_income,partner_cost=excluded.partner_cost,paid=excluded.paid`,
+          eventId,
+          required("partner"),
+          income,
+          cost,
+          direction === "out" ? paid : -paid,
+        );
+      } else {
+        check(field("mode") === "solo");
+        if (previous) {
+          check(
+            field("removePartner") === "on",
+            "Bitte das Entfernen der Partnerdaten bestätigen.",
+          );
+          await run("DELETE FROM event_partners WHERE event=?", eventId);
+        }
+      }
+    }
     return saved();
   }
   check(action === "entry");
