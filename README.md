@@ -1,36 +1,33 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# JG Kasse
 
-## Getting Started
+Die App benötigt Node.js 24 mit integriertem SQLite und pnpm.
 
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
+```sh
+nvm use
+pnpm install --frozen-lockfile
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Öffne http://localhost:3000 und richte das erste Kassenwart-Konto ein, bevor du den Server im Netz zugänglich machst. Die erste Person mit Zugriff kann dieses Konto anlegen. Nutze für den gemeinsamen Betrieb HTTPS, einen einzelnen Server und ein dauerhaftes, beschreibbares Datenverzeichnis.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Ablauf
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Der Kassenwart legt unter Nutzer die weiteren Konten an. Beim Bearbeiten lässt sich das Passwort zurücksetzen.
+2. Jahr auswählen und Events anlegen. Unter Buchungen das Event wählen. Kategorien lassen sich eintippen oder aus Vorschlägen übernehmen.
+3. Schäffer reichen Fotos oder PDFs bis 10 MB ein und erfassen die Angaben manuell. Die Kameraoption hängt vom Gerät ab. Schäffer können Buchungen, Belege und Bilanzen lesen.
+4. Der Kassenwart bearbeitet eingereichte Belege. Bei einer privaten Auslage den Namen eintragen und nach Rückzahlung auf Erstattet setzen. Der Zahlungsweg bezeichnet die Zahlung der Vereinskasse. Gespeichert wird der aktuelle Stand ohne Änderungshistorie. Für die Jahressummen zählt das eingetragene Buchungsdatum. Nur Erstattet und Direkt bezahlt zählen als Ausgaben.
+5. Unter Kassenprüfung Anfangsbestand und tatsächliche Endbestände eingeben. Erst speichern und die Differenz prüfen. Zum Abschließen erneut öffnen und das Freigabefeld aktivieren. Eine Differenz verhindert die Freigabe nicht. Offene Rechnungen verhindern sie. Mitglieder sehen ausschließlich freigegebene Jahresberichte einschließlich der Bestandsübersicht. Wiederöffnen zieht die Freigabe zurück.
+6. Im Druckdialog lässt sich der Jahresbericht als PDF sichern.
 
-## Learn More
+## Betrieb und Tests
 
-To learn more about Next.js, take a look at the following resources:
+Die Datenbank in `.kasse/data.sqlite` enthält auch Belege und Nutzerkonten. Über `KASSE_DIR` kann ein anderer privater Ordner gewählt werden. Für eine Dateisicherung den Server anhalten und das gesamte Verzeichnis geschützt kopieren. Keine Speicherung auf einem flüchtigen Server-Dateisystem.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```sh
+pnpm lint
+pnpm build
+node tests/kasse.mjs
+pnpm start
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Der Integrationstest verwendet Port 36487 auf localhost und ein temporäres Datenverzeichnis.

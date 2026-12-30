@@ -1,0 +1,27 @@
+<svg viewBox="0 0 720 960" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#96c9be"/><stop offset=".62" stop-color="#ffebbc"/></linearGradient>
+<path id="pine" d="M0 0l-30 90 14-5-30 70 21-7-38 82 56-10v36H7v-36l56 10-38-82 21 7-30-70 14 5Z"/>
+<g id="wood"><use href="#pine"/><use href="#pine" x="85" y="24"/><use href="#pine" x="144" y="-25"/><use href="#pine" x="204" y="12"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h720v960H0z"/>
+<circle cx="414" cy="325" r="115" fill="#fff6d2"/>
+<path fill="#fff6d2" d="M0 245h280l-75-9-23-15-58-5-26 10-98 5M720 300H490l80-9 40-17 110-4"/>
+<path d="M214 157q12-4 22 8 4-13 18-16m12 43q10-2 17 6 6-10 15-11m-122 17q8-1 14 6 5-10 14-11" stroke="#25594f" stroke-width="4" fill="none"/>
+<path fill="#80afa1" d="M0 452l110-75 40 14 120-116 153 156 112-84 185 128v200H0"/>
+<path fill="#fff0cb" d="M187 355l83-80 94 96-66-43 9 25-42-34-47 41 12-24z"/>
+<path fill="#488b80" d="M0 350l242 150 142-39 121-57 34 8 181-106v350H0"/>
+<path fill="#24695f" d="M0 421q142 22 328 139 201-30 392-139v210H0"/>
+<path fill="#94cabc" d="M0 573h720v230H0"/>
+<path fill="#ffefbf" d="M306 585h178l-116 9 85 10-181 6 115-10zm-9 40h146l-113 7 76 9H229l117-9z"/>
+<g fill="#114e46"><use href="#wood" transform="translate(0 434) scale(.8)"/><use href="#wood" transform="translate(540 472) scale(.72)"/><path d="M0 537l298 76H0m720-62-260 67h260"/></g>
+<g fill="#093f39"><use href="#wood" transform="translate(654 207) scale(2.2)"/><use href="#pine" transform="translate(37 243) scale(1.95)"/><use href="#pine" transform="translate(149 496) scale(.92)"/><path d="M0 662q455 103 720-28v326H0"/></g>
+<path fill="#347561" d="M0 700q324-45 720 74v186H0"/>
+<path fill="#ffbd65" d="M186 789l109-160 165 17 95 143-186 14Z"/>
+<path fill="#dc713d" d="M295 629l74 174-183-14z"/>
+<path fill="#653d32" d="M285 692l-62 100 101 7Z"/>
+<path fill="#ffda88" d="M285 692l10 105 29 2Z"/>
+<path d="M295 629L127 794m333-148 138 150" stroke="#ffe0a2" stroke-width="3"/>
+<path fill="#113f37" d="M0 767q400 172 720-8v201H0"/>
+<g fill="#092f2b"><use href="#pine" transform="translate(14 540) scale(1.7)"/><use href="#pine" transform="translate(683 576) scale(1.6)"/><path d="M0 845q438 131 720-24v139H0"/></g>
+</svg>

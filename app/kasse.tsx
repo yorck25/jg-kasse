@@ -1,0 +1,950 @@
+"use client";
+import { useSearchParams } from "next/navigation";
+import PdfPreview from "./pdf-preview";
+import { useEffect, useState, type FormEvent } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import {
+  Landmark,
+  Plus,
+  CalendarDays,
+  ReceiptText,
+  ClipboardCheck,
+  ChartColumn,
+  Users,
+  LogOut,
+  X,
+  Camera,
+  Printer,
+  Pencil,
+  Trash2,
+  ArrowLeft,
+  ArrowRight,
+  Paperclip,
+  Wallet,
+  ArrowDownLeft,
+  ArrowUpRight,
+} from "lucide-react";
+import {
+  roles,
+  states,
+  coins,
+  notes,
+  cashTotal,
+  type Counts,
+  type Data,
+  type Entry,
+  type EventRow,
+  type User,
+} from "./model";
+
+const euro = (n: number) =>
+  (n / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+const date = (s: string) => s.split("-").reverse().join(".");
+const pages = [
+  "Events",
+  "Buchungen",
+  "Kassenprüfung",
+  "Jahresbericht",
+  "Nutzer",
+];
+const icons = [CalendarDays, ReceiptText, ClipboardCheck, ChartColumn, Users];
+const brand = (
+  <strong className="brand">
+    <Landmark />
+    JG Kasse
+  </strong>
+);
+function password(optional = false) {
+  return (
+    <label>
+      Passwort{optional ? " (leer lassen zum Beibehalten)" : ""}
+      <input
+        type="password"
+        name="password"
+        minLength={10}
+        required={!optional}
+        placeholder="Mindestens 10 Zeichen"
+      />
+    </label>
+  );
+}
+const sections = [
+  "events",
+  "buchungen",
+  "kassenpruefung",
+  "jahresbericht",
+  "nutzer",
+];
+
+function route(year: number, tab: number, event: number) {
+  const url = new URL(window.location.href);
+  url.searchParams.set("jahr", String(year));
+  url.searchParams.set("bereich", sections[tab]);
+  if (event) url.searchParams.set("event", String(event));
+  else url.searchParams.delete("event");
+  return url.href;
+}
+
+export default function Home() {
+  const params = useSearchParams();
+  const requestedYear = Number(params.get("jahr"));
+  const year =
+    Number.isInteger(requestedYear) &&
+    requestedYear >= 1900 &&
+    requestedYear <= 9999
+      ? requestedYear
+      : new Date().getFullYear();
+  return (
+    <Ledger
+      key={year}
+      year={year}
+      page={Math.max(0, sections.indexOf(params.get("bereich") ?? ""))}
+      eventId={Number(params.get("event"))}
+    />
+  );
+}
+
+function Ledger({
+  year,
+  page,
+  eventId,
+}: {
+  year: number;
+  page: number;
+  eventId: number;
+}) {
+  const [data, setData] = useState<Data>(),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [modal, setModal] = useState(""),
+    [id, setId] = useState(0),
+    [status, setStatus] = useState(states[0]),
+    [file, setFile] = useState<File>();
+  const url = "/api?year=" + year;
+  useEffect(() => {
+    let alive = true;
+    fetch(url)
+      .then((r) => r.json())
+      .then((d) => {
+        if (alive) {
+          if (d.error) setError(d.error);
+          else setData(d);
+        }
+      })
+      .catch(() => setError("Verbindung fehlgeschlagen."));
+    return () => {
+      alive = false;
+    };
+  }, [url]);
+  function open(kind = "", key = 0, state = states[0]) {
+    setError("");
+    setModal(kind);
+    setId(key);
+    setStatus(state);
+    setFile(undefined);
+  }
+  const role = data?.user?.role;
+  const tab =
+    role === roles[2] ? 3 : page === 4 && role !== roles[0] ? 0 : page;
+  const filter =
+    (tab === 0 || tab === 1) && data?.events?.some((e) => e.id === eventId)
+      ? eventId
+      : 0;
+
+  useEffect(() => {
+    if (!role) return;
+    const href = route(year, tab, filter);
+    if (window.location.href !== href)
+      window.history.replaceState(null, "", href);
+  }, [year, tab, filter, role]);
+  useEffect(() => {
+    const reset = () => open();
+    window.addEventListener("popstate", reset);
+    return () => window.removeEventListener("popstate", reset);
+  }, []);
+  function navigate(nextTab: number, nextEvent = 0, nextYear = year) {
+    const href = route(nextYear, nextTab, nextEvent);
+    if (href !== window.location.href) window.history.pushState(null, "", href);
+    setError("");
+  }
+  async function send(action: string, form = new FormData(), key = 0) {
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    form.set("action", action);
+    form.set("id", String(key));
+    if (file) form.set("file", file);
+    try {
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "x-jg": "1" },
+        body: form,
+      });
+      if (!r.ok) {
+        setError((await r.json()).error);
+        return;
+      }
+      const d = await (await fetch(url)).json();
+      if (d.error) {
+        setError(d.error);
+        return;
+      }
+      setData(d);
+      open();
+      if (action === "logout")
+        window.history.replaceState(null, "", route(year, 0, 0));
+    } catch {
+      setError("Verbindung fehlgeschlagen. Bitte Seite neu laden.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function submit(action: string, key = 0) {
+    return (e: FormEvent<HTMLFormElement>) => {
+      e.preventDefault();
+      send(action, new FormData(e.currentTarget), key);
+    };
+  }
+  const warning = error && <p role="alert">{error}</p>;
+  if (!data) return <main>{warning || "Kasse wird geladen …"}</main>;
+  const { user, setup, events, entries, users, audit } = data;
+  if (!user)
+    return (
+      <div className="welcome">
+        <section>
+          {brand}
+          <div className="intro">
+            <small>VEREINSKASSE</small>
+            <h1>{setup ? "Kasse einrichten" : "Willkommen zurück"}</h1>
+            <p>
+              {setup
+                ? "Lege das erste Konto für den Kassenwart an. Weitere Nutzer kannst du später hinzufügen."
+                : "Melde dich mit deinem persönlichen Konto an."}
+            </p>
+            <form onSubmit={submit(setup ? "setup" : "login")}>
+              <label>
+                Benutzername
+                <input
+                  name="name"
+                  autoComplete="username"
+                  required
+                  placeholder="Dein Name"
+                />
+              </label>
+              {password()}
+              {warning}
+              <button disabled={busy}>
+                {setup ? "Konto erstellen" : "Anmelden"}
+                <ArrowRight />
+              </button>
+            </form>
+          </div>
+        </section>
+        <div className="landscape" aria-hidden="true" />
+      </div>
+    );
+  const admin = user.role === roles[0],
+    member = user.role === roles[2],
+    locked = !!audit?.closed,
+    edit = admin && !locked;
+  const detail = tab === 0 ? events.find((e) => e.id === filter) : undefined;
+  const income = detail?.income ?? events.reduce((a, b) => a + b.income, 0),
+    cost = detail?.cost ?? events.reduce((a, b) => a + b.cost, 0),
+    net = income - cost;
+  const actual = audit ? audit.bank + audit.cash : 0;
+  const event = events.find((e) => e.id === id),
+    entry = entries.find((e) => e.id === id),
+    account = users.find((e) => e.id === id);
+  const today = new Date().toLocaleDateString("sv-SE", {
+    timeZone: "Europe/Berlin",
+  });
+  const day = (value?: string) => (
+    <label>
+      Datum
+      <input
+        name="day"
+        type="date"
+        required
+        min={year + "-01-01"}
+        max={year + "-12-31"}
+        defaultValue={
+          value || (today.startsWith(String(year)) ? today : year + "-01-01")
+        }
+      />
+    </label>
+  );
+  const cash = (label: string, key: string, v?: number) => (
+    <label>
+      {label} (€)
+      <input
+        required
+        type="number"
+        step=".01"
+        min={key === "amount" ? 0.01 : undefined}
+        placeholder="0,00"
+        name={key}
+        defaultValue={v === undefined ? "" : v / 100}
+      />
+    </label>
+  );
+  function remove(kind: string, key: number) {
+    if (confirm("Wirklich dauerhaft löschen?"))
+      send("delete" + kind, new FormData(), key);
+  }
+  function controls(kind: string, row: EventRow | Entry | User) {
+    return (
+      <div className="actions">
+        <button
+          className="plain"
+          aria-label="Bearbeiten"
+          onClick={() =>
+            open(
+              kind.toLowerCase(),
+              row.id,
+              "status" in row ? row.status : undefined,
+            )
+          }
+        >
+          <Pencil />
+        </button>
+        {(kind !== "User" || row.id !== user?.id) && (
+          <button
+            className="plain"
+            aria-label="Löschen"
+            onClick={() => remove(kind, row.id)}
+          >
+            <Trash2 />
+          </button>
+        )}
+      </div>
+    );
+  }
+  const rows = entries.filter((b) => !filter || b.event === filter);
+  const pending = rows.filter(
+    (b) => b.status === states[0] || b.status === states[1],
+  );
+  const outstanding = pending.reduce((sum, b) => sum - b.amount, 0);
+  const stats = (
+    <div className="stats">
+      {["Einnahmen", "Ausgaben", "Ergebnis"].map((s, i) => {
+        const Icon = [ArrowDownLeft, ArrowUpRight, Wallet][i];
+        return (
+          <article key={s}>
+            <span>
+              <Icon />
+              {s}
+            </span>
+            <b>{euro([income, cost, net][i])}</b>
+          </article>
+        );
+      })}
+    </div>
+  );
+  const review = audit && (
+    <article className="review">
+      {[
+        ["Anfangsbestand", audit.opening],
+        ["Sollbestand", audit.opening + net],
+        ["Bargeld", audit.cash],
+        ["Konto", audit.bank],
+        ["Istbestand", actual],
+        ["Differenz", actual - audit.opening - net],
+      ].map(([k, v]) => (
+        <div key={k}>
+          {k}
+          <b>{euro(Number(v))}</b>
+        </div>
+      ))}
+    </article>
+  );
+  return (
+    <>
+      <header>
+        {brand}
+        <div className="identity">
+          {user.name}
+          <small>{user.role}</small>
+        </div>
+        <button
+          className="plain"
+          title="Abmelden"
+          onClick={() => send("logout")}
+        >
+          <LogOut />
+        </button>
+      </header>
+      {!member && (
+        <nav>
+          {pages.map((name, i) => {
+            const Icon = icons[i];
+            return i === 4 && !admin ? null : (
+              <button
+                key={i}
+                className={tab === i ? "active" : "plain"}
+                onClick={() => {
+                  navigate(i);
+                }}
+              >
+                <Icon />
+                {name}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+      <main>
+        {detail && (
+          <button
+            className="link event-back"
+            onClick={() => {
+              navigate(0);
+            }}
+          >
+            <ArrowLeft />
+            Alle Events
+          </button>
+        )}
+        <div className="heading">
+          <h1>
+            {detail ? (
+              <>
+                {detail.name}
+                <small>{date(detail.day)}</small>
+              </>
+            ) : (
+              pages[tab]
+            )}{" "}
+            {tab === 3 && year}
+          </h1>
+          {!detail && tab !== 4 && (
+            <select
+              aria-label="Jahr"
+              value={year}
+              onChange={(e) => {
+                navigate(tab, 0, +e.target.value);
+              }}
+            >
+              {Array.from(
+                new Set([
+                  year,
+                  ...data.years,
+                  ...Array.from(
+                    { length: 31 },
+                    (_, i) => new Date().getFullYear() - 20 + i,
+                  ),
+                ]),
+              )
+                .sort((a, b) => b - a)
+                .map((y) => (
+                  <option key={y}>{y}</option>
+                ))}
+            </select>
+          )}
+          {detail && edit && controls("Event", detail)}
+          {!detail && tab === 0 && edit && (
+            <button onClick={() => open("event")}>
+              <Plus />
+              Event anlegen
+            </button>
+          )}
+          {tab === 1 && !locked && events.length > 0 && (
+            <button onClick={() => open("entry")}>
+              <Camera />
+              {admin ? "Neue Buchung" : "Beleg einreichen"}
+            </button>
+          )}
+          {tab === 3 && (!member || locked) && (
+            <button onClick={() => window.print()}>
+              <Printer />
+              Drucken / PDF
+            </button>
+          )}
+          {tab === 4 && (
+            <button onClick={() => open("user")}>
+              <Plus />
+              Nutzer anlegen
+            </button>
+          )}
+        </div>
+        {!modal && warning}
+        {locked && tab !== 4 && (
+          <p>Abgeschlossen · für Mitglieder freigegeben</p>
+        )}
+        {member && !locked ? (
+          <article>Für {year} ist noch kein Jahresbericht freigegeben.</article>
+        ) : (
+          <>
+            {[0, 2, 3].includes(tab) && stats}
+            {!detail && (tab === 0 || tab === 3) && (
+              <article className="table">
+                <table>
+                  <thead>
+                    <tr>
+                      {["Event", "Einnahmen", "Ausgaben", "Ergebnis"].map(
+                        (t) => (
+                          <th key={t}>{t}</th>
+                        ),
+                      )}
+                      {tab === 0 && edit && <th />}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {events.map((e) => (
+                      <tr key={e.id}>
+                        <td>
+                          {tab === 0 ? (
+                            <button
+                              className="link"
+                              onClick={() => {
+                                navigate(0, e.id);
+                                window.scrollTo(0, 0);
+                              }}
+                            >
+                              {e.name}
+                            </button>
+                          ) : (
+                            e.name
+                          )}
+                          <small>{date(e.day)}</small>
+                        </td>
+                        <td>{euro(e.income)}</td>
+                        <td>{euro(e.cost)}</td>
+                        <td>
+                          <b>{euro(e.income - e.cost)}</b>
+                        </td>
+                        {tab === 0 && edit && <td>{controls("Event", e)}</td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td>Gesamt</td>
+                      <td>{euro(income)}</td>
+                      <td>{euro(cost)}</td>
+                      <td>{euro(net)}</td>
+                      {tab === 0 && edit && <td />}
+                    </tr>
+                  </tfoot>
+                </table>
+                {!events.length && <p>Noch keine Events für {year}.</p>}
+              </article>
+            )}
+            {(tab === 1 || detail) && (
+              <>
+                {detail ? (
+                  <>
+                    {!locked && (
+                      <div className="event-actions">
+                        {admin && (
+                          <>
+                            <button onClick={() => open("entry", 0, states[4])}>
+                              <ArrowDownLeft />
+                              Einnahme erfassen
+                            </button>
+                            <button onClick={() => open("entry", 0, states[3])}>
+                              <ArrowUpRight />
+                              Ausgabe erfassen
+                            </button>
+                          </>
+                        )}
+                        <button onClick={() => open("entry")}>
+                          <Camera />
+                          {admin ? "Rechnung hinzufügen" : "Beleg einreichen"}
+                        </button>
+                      </div>
+                    )}
+                    {pending.length > 0 && (
+                      <aside className="event-pending">
+                        <b>Noch offen · {euro(outstanding)}</b>
+                        <span>
+                          {pending.length === 1
+                            ? "Eine Rechnung ist"
+                            : pending.length + " Rechnungen sind"}{" "}
+                          noch nicht in den Ausgaben enthalten. Dazu zählen auch
+                          ausstehende Erstattungen.
+                        </span>
+                      </aside>
+                    )}
+                    <h2>Buchungen und Belege</h2>
+                  </>
+                ) : (
+                  <>
+                    <select
+                      aria-label="Event filtern"
+                      value={filter}
+                      onChange={(e) => navigate(1, +e.target.value)}
+                    >
+                      <option value={0}>Alle Events</option>
+                      {events.map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {e.name}
+                        </option>
+                      ))}
+                    </select>
+                    <p>
+                      Erhaltene und privat bezahlte Rechnungen zählen erst bei
+                      Zahlung aus der Kasse oder Erstattung zur Bilanz.
+                    </p>
+                  </>
+                )}
+                {rows.map((b) => (
+                  <article className="row" key={b.id}>
+                    <div>
+                      <b>{b.title}</b>
+                      <small>
+                        {date(b.day)} ·{" "}
+                        {!detail &&
+                          events.find((e) => e.id === b.event)?.name + " · "}
+                        {b.category}
+                      </small>
+                    </div>
+                    <div>
+                      {b.status}
+                      {b.person &&
+                        (b.status === states[2] ? " an " : " durch ")}
+                      {b.person}
+                      <small>{b.method}</small>
+                    </div>
+                    <b>{euro(b.amount)}</b>
+                    {b.mime === "application/pdf" ? (
+                      <PdfPreview title={b.title} url={url + "&file=" + b.id} />
+                    ) : (
+                      !!b.file && (
+                        <a
+                          title="Beleg herunterladen"
+                          href={url + "&file=" + b.id}
+                        >
+                          <Paperclip />
+                        </a>
+                      )
+                    )}
+                    {edit && controls("Entry", b)}
+                  </article>
+                ))}
+                {!rows.length && (
+                  <article>
+                    {events.length
+                      ? "Noch keine Buchungen."
+                      : "Zuerst muss der Kassenwart ein Event anlegen."}
+                  </article>
+                )}
+              </>
+            )}
+            {(tab === 2 || tab === 3) && (
+              <>
+                <h2>Kassenprüfung</h2>
+                {review || <p>Noch keine Bestände erfasst.</p>}
+                {tab === 2 &&
+                  admin &&
+                  (locked ? (
+                    <button
+                      onClick={() =>
+                        confirm(
+                          "Freigabe zurückziehen und Jahr wieder öffnen?",
+                        ) && send("reopen")
+                      }
+                    >
+                      Jahr wieder öffnen
+                    </button>
+                  ) : (
+                    <button onClick={() => open("audit")}>
+                      <ClipboardCheck />
+                      Bestände erfassen
+                    </button>
+                  ))}
+              </>
+            )}
+            {tab === 4 &&
+              users.map((u) => (
+                <article key={u.id} className="row">
+                  <b>{u.name}</b>
+                  {u.role}
+                  {controls("User", u)}
+                </article>
+              ))}
+          </>
+        )}
+      </main>
+      <Dialog.Root
+        open={!!modal}
+        onOpenChange={(v) => {
+          if (!v && !busy) open();
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="overlay" />
+          <Dialog.Content
+            className={modal === "audit" ? "dialog audit-dialog" : "dialog"}
+            aria-describedby={undefined}
+          >
+            <Dialog.Close className="plain close" aria-label="Schließen">
+              <X />
+            </Dialog.Close>
+            <Dialog.Title>
+              {
+                {
+                  event: "Event",
+                  entry: admin ? "Buchung" : "Beleg einreichen",
+                  audit: "Kassenprüfung",
+                  user: "Nutzer",
+                }[modal]
+              }{" "}
+              {modal !== "user" && year}
+            </Dialog.Title>
+            <form onSubmit={submit(modal, id)}>
+              {modal === "event" && (
+                <>
+                  <label>
+                    Eventname
+                    <input name="name" required defaultValue={event?.name} />
+                  </label>
+                  {day(event?.day)}
+                </>
+              )}
+              {modal === "entry" && (
+                <>
+                  <div className="actions">
+                    <label className="upload">
+                      <Camera />
+                      Scannen
+                      <input
+                        hidden
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={(e) => setFile(e.target.files?.[0])}
+                      />
+                    </label>
+                    <label className="upload">
+                      <Paperclip />
+                      Hochladen
+                      <input
+                        hidden
+                        type="file"
+                        accept="image/*,application/pdf"
+                        onChange={(e) => setFile(e.target.files?.[0])}
+                      />
+                    </label>
+                  </div>
+                  <small>
+                    {file?.name ||
+                      (entry?.file
+                        ? "Beleg vorhanden · Upload ersetzt Datei"
+                        : "Foto oder PDF bis 10 MB")}
+                  </small>
+                  {detail ? (
+                    <>
+                      <input type="hidden" name="event" value={detail.id} />
+                      <strong>{detail.name}</strong>
+                    </>
+                  ) : (
+                    <label>
+                      Event
+                      <select
+                        name="event"
+                        defaultValue={entry?.event || filter || events[0]?.id}
+                      >
+                        {events.map((e) => (
+                          <option key={e.id} value={e.id}>
+                            {e.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <label>
+                    Beschreibung
+                    <input required name="title" defaultValue={entry?.title} />
+                  </label>
+                  <div className="pair">
+                    {day(entry?.day ?? detail?.day)}
+                    {cash(
+                      "Betrag",
+                      "amount",
+                      entry ? Math.abs(entry.amount) : undefined,
+                    )}
+                  </div>
+                  <label>
+                    Kategorie
+                    <input
+                      required
+                      name="category"
+                      list="categories"
+                      defaultValue={entry?.category}
+                    />
+                  </label>
+                  <datalist id="categories">
+                    {[
+                      ...new Set([
+                        "Getränke",
+                        "Deko",
+                        "Essen",
+                        "Materialien",
+                        "Eintritt",
+                        "Sonstiges",
+                        ...entries.map((e) => e.category),
+                      ]),
+                    ].map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </datalist>
+                  <label>
+                    Buchungsstatus
+                    <select
+                      name="status"
+                      value={status}
+                      onChange={(e) => setStatus(e.target.value)}
+                    >
+                      {states.map((s, i) =>
+                        admin || i === 0 ? (
+                          <option value={s} key={s}>
+                            {i === 4 ? "Einnahme" : s}
+                          </option>
+                        ) : null,
+                      )}
+                    </select>
+                  </label>
+                  {[states[1], states[2]].includes(status) && (
+                    <label>
+                      Ausgelegt von / Erstattung an
+                      <input
+                        name="person"
+                        required
+                        defaultValue={entry?.person}
+                      />
+                    </label>
+                  )}
+                  {states.indexOf(status) >= 2 && (
+                    <label>
+                      Zahlungsweg
+                      <select
+                        name="method"
+                        defaultValue={entry?.method || "Bar"}
+                      >
+                        <option>Bar</option>
+                        <option>Konto</option>
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
+              {modal === "audit" && (
+                <>
+                  {cash("Anfangsbestand gesamt", "opening", audit?.opening)}
+                  <CashCounter audit={audit} counts={data.counts} />
+                  <label>
+                    <input type="checkbox" name="closed" /> Jahr abschließen und
+                    Bericht für Mitglieder freigeben
+                  </label>
+                </>
+              )}
+              {modal === "user" && (
+                <>
+                  <label>
+                    Benutzername
+                    <input required name="name" defaultValue={account?.name} />
+                  </label>
+                  <label>
+                    Rolle
+                    <select
+                      name="role"
+                      defaultValue={account?.role || roles[2]}
+                    >
+                      {roles.map((r) => (
+                        <option key={r}>{r}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {password(!!id)}
+                </>
+              )}
+              {warning}
+              <button disabled={busy}>Speichern</button>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </>
+  );
+}
+
+function CashCounter({ audit, counts }: Pick<Data, "audit" | "counts">) {
+  const [values, setValues] = useState<Counts>(counts ?? {});
+  const [keep, setKeep] = useState(!!audit?.cash && !counts);
+  const [bank, setBank] = useState(audit ? String(audit.bank / 100) : "");
+  const total = keep && audit ? audit.cash : cashTotal(values);
+  return (
+    <>
+      {keep && audit ? (
+        <div>
+          <input type="hidden" name="keepCash" value="on" />
+          <p>Bisheriger Bargeldbestand ohne Stückelung: {euro(audit.cash)}</p>
+          <button type="button" onClick={() => setKeep(false)}>
+            Bargeld neu zählen
+          </button>
+        </div>
+      ) : (
+        <div className="cash-groups">
+          {[coins, notes].map((group, i) => (
+            <section key={i}>
+              <h3>{i ? "Scheine" : "Münzen"}</h3>
+              <div className="cash-line">
+                <span>Wert</span>
+                <span>Anzahl</span>
+                <span>Summe</span>
+              </div>
+              {group.map((value) => {
+                const unit = value < 100 ? value + " Cent" : value / 100 + " €";
+                return (
+                  <div key={value} className="cash-line">
+                    <label htmlFor={"count_" + value}>{unit}</label>
+                    <input
+                      id={"count_" + value}
+                      name={"count_" + value}
+                      aria-label={"Anzahl " + unit}
+                      type="number"
+                      inputMode="numeric"
+                      min="0"
+                      max="999999999"
+                      step="1"
+                      placeholder="0"
+                      defaultValue={counts?.[value] || ""}
+                      onChange={(e) => {
+                        const count = e.currentTarget.validity.valid
+                          ? Number(e.currentTarget.value)
+                          : 0;
+                        setValues((prev) => ({ ...prev, [value]: count }));
+                      }}
+                    />
+                    <span>{euro(value * (values[value] ?? 0))}</span>
+                  </div>
+                );
+              })}
+            </section>
+          ))}
+        </div>
+      )}
+      <label>
+        Kontostand (€)
+        <input
+          required
+          type="number"
+          step=".01"
+          name="bank"
+          placeholder="0,00"
+          value={bank}
+          onChange={(e) => setBank(e.target.value)}
+        />
+      </label>
+      <div className="cash-summary" aria-live="polite">
+        <div>
+          Bargeld <b>{euro(total)}</b>
+        </div>
+        <div>
+          Istbestand inkl. Konto{" "}
+          <b>{euro(total + Math.round(Number(bank) * 100))}</b>
+        </div>
+      </div>
+    </>
+  );
+}
