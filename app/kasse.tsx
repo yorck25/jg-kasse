@@ -2,6 +2,7 @@
 import { useSearchParams } from "next/navigation";
 import EventNotes from "./event-notes";
 import ReceiptArchive from "./receipt-archive";
+import PhotoPreview from "./photo-preview";
 import PdfPreview from "./pdf-preview";
 import { useEffect, useState, type FormEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -392,20 +393,12 @@ function Ledger({
         </small>
       </div>
       <BookingAmount amount={b.amount} kind={bookingKind(b)} />
-      {b.mime === "application/pdf" ? (
-        <PdfPreview title={b.title} url={url + "&file=" + b.id} />
-      ) : (
-        !!b.file && (
-          <a
-            className="download"
-            aria-label="Beleg herunterladen"
-            title="Beleg herunterladen"
-            href={url + "&file=" + b.id}
-          >
-            <Paperclip />
-          </a>
-        )
-      )}
+      {!!b.file &&
+        (b.mime === "application/pdf" ? (
+          <PdfPreview title={b.title} url={url + "&file=" + b.id} />
+        ) : (
+          <PhotoPreview title={b.title} url={url + "&file=" + b.id} />
+        ))}
       {edit && controls("Entry", b)}
     </article>
   );
@@ -624,10 +617,19 @@ function Ledger({
                 Ausgleich als Einnahme oder Ausgabe.
               </p>
             )}
+            {detail && edit && !detail.split && (
+              <button
+                className="plain"
+                onClick={() => open("split", detail.id)}
+              >
+                <Users />
+                Ergebnis 50/50 teilen
+              </button>
+            )}
             {detail?.split && (
               <SplitSummary
                 data={detail.split}
-                edit={edit ? () => open("event", detail.id) : undefined}
+                edit={edit ? () => open("split", detail.id) : undefined}
               />
             )}
             {!detail && (tab === 0 || tab === 3) && (
@@ -892,6 +894,7 @@ function Ledger({
               <Dialog.Title>
                 {
                   {
+                    split: "Ergebnis teilen · 50/50",
                     tills: "Eventkassen",
                     event: "Event",
                     entry: admin ? "Buchung" : "Beleg einreichen",
@@ -909,6 +912,7 @@ function Ledger({
               {modal === "tills" && detail && (
                 <TillForm tills={tills} title={detail.name} />
               )}
+              {modal === "split" && detail && <SplitForm event={detail} />}
               {modal === "event" && (
                 <>
                   <label>
@@ -916,7 +920,7 @@ function Ledger({
                     <input name="name" required defaultValue={event?.name} />
                   </label>
                   {day(event?.day)}
-                  {admin && <SplitForm event={event} />}
+                  {admin && !event && <SplitForm />}
                 </>
               )}
               {modal === "entry" && (
@@ -1473,7 +1477,7 @@ function SplitSummary({
 
 function SplitForm({ event }: { event?: EventRow }) {
   const original = event?.split;
-  const [shared, setShared] = useState(!!original);
+  const [shared, setShared] = useState(!!event);
   const [partner, setPartner] = useState(original?.partner ?? "");
   const [direction, setDirection] = useState(
     (original?.paid ?? 0) < 0 ? "in" : "out",
@@ -1578,22 +1582,25 @@ function SplitForm({ event }: { event?: EventRow }) {
               Anteil Partner <b>{euro(result.partnerShare)}</b>
             </div>
           </div>
-          <label>
-            Bereits erfolgter Ausgleich
-            <select
-              name="direction"
-              value={direction}
-              onChange={(e) => setDirection(e.target.value)}
-            >
-              <option value="out">JG hat gezahlt</option>
-              <option value="in">JG hat erhalten</option>
-            </select>
-          </label>
-          {amount("paid", "Bisher ausgeglichen")}
-          <small>
-            Bis zur Zahlung bei 0 lassen. Den Ausgleich nur hier erfassen, nicht
-            als zusätzliche Buchung.
-          </small>
+          <details open={!!original?.paid}>
+            <summary>Bereits erfolgter Ausgleich (optional)</summary>
+            <label>
+              Zahlungsrichtung
+              <select
+                name="direction"
+                value={direction}
+                onChange={(e) => setDirection(e.target.value)}
+              >
+                <option value="out">JG hat gezahlt</option>
+                <option value="in">JG hat erhalten</option>
+              </select>
+            </label>
+            {amount("paid", "Bisher ausgeglichen")}
+            <small>
+              Bis zur Zahlung bei 0 lassen. Den Ausgleich nur hier erfassen,
+              nicht als zusätzliche Buchung.
+            </small>
+          </details>
           <div className="cash-summary" aria-live="polite">
             <div>
               {paymentLabel(split.partner, result.remaining)}

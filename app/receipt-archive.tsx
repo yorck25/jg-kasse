@@ -1,15 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import Image from "next/image";
-import * as Dialog from "@radix-ui/react-dialog";
+import PhotoPreview from "./photo-preview";
 import {
   Folder,
   Search,
   Download,
   ImageIcon,
   ChevronRight,
-  X,
   FileText,
   ReceiptText,
 } from "lucide-react";
@@ -21,49 +19,6 @@ const money = new Intl.NumberFormat("de-DE", {
   style: "currency",
   currency: "EUR",
 });
-function Picture({ title, url }: { title: string; url: string }) {
-  const [failed, setFailed] = useState(false);
-  return (
-    <Dialog.Root>
-      <Dialog.Trigger className="plain">
-        <ImageIcon />
-        Foto ansehen
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="overlay" />
-        <Dialog.Content className="dialog pdf" aria-describedby={undefined}>
-          <Dialog.Title>{title}</Dialog.Title>
-          <Dialog.Close className="plain close" aria-label="Schließen">
-            <X />
-          </Dialog.Close>
-          <div className="pdf-tools">
-            <a href={url} download>
-              <Download />
-              Herunterladen
-            </a>
-          </div>
-          <div className="photo-view">
-            {failed ? (
-              <p>
-                Dieses Bild kann hier nicht angezeigt werden. Bitte lade es
-                herunter.
-              </p>
-            ) : (
-              <Image
-                unoptimized
-                fill
-                src={url}
-                alt={title}
-                onError={() => setFailed(true)}
-              />
-            )}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
 export default function ReceiptArchive({
   url,
   onEvent,
@@ -267,7 +222,7 @@ export default function ReceiptArchive({
                   {pdf ? (
                     <PdfPreview title={r.title} url={fileUrl} />
                   ) : (
-                    <Picture title={r.title} url={fileUrl} />
+                    <PhotoPreview title={r.title} url={fileUrl} />
                   )}
                   <a
                     href={fileUrl}

@@ -494,6 +494,64 @@ async function handle(
     );
     return saved();
   }
+  async function saveSplit(eventId: number) {
+    check(admin, "Nur der Kassenwart darf die Aufteilung ändern.");
+    const previous = await one(
+      "SELECT partner,partner_income,partner_cost,paid FROM event_partners WHERE event=?",
+      eventId,
+    );
+    if (previous) {
+      check(
+        field("previousSplit") ===
+          JSON.stringify([
+            previous.partner,
+            previous.partner_income,
+            previous.partner_cost,
+            previous.paid,
+          ]),
+        "Die Abrechnung wurde inzwischen geändert. Bitte neu laden.",
+      );
+    } else check(!field("previousSplit"), "Bitte die Eventdaten neu laden.");
+    if (field("mode") === "shared") {
+      const income = money("partnerIncome"),
+        cost = money("partnerCost"),
+        paid = money("paid");
+      const direction = required("direction");
+      check(
+        income >= 0 &&
+          cost >= 0 &&
+          paid >= 0 &&
+          ["out", "in"].includes(direction),
+        "Bitte positive Beträge oder null eingeben.",
+      );
+      await run(
+        `INSERT INTO event_partners(event,partner,partner_income,partner_cost,paid) VALUES(?,?,?,?,?)
+      ON CONFLICT(event) DO UPDATE SET partner=excluded.partner,partner_income=excluded.partner_income,partner_cost=excluded.partner_cost,paid=excluded.paid`,
+        eventId,
+        required("partner"),
+        income,
+        cost,
+        direction === "out" ? paid : -paid,
+      );
+    } else {
+      check(field("mode") === "solo");
+      if (previous) {
+        check(
+          field("removePartner") === "on",
+          "Bitte das Entfernen der Partnerdaten bestätigen.",
+        );
+        await run("DELETE FROM event_partners WHERE event=?", eventId);
+      }
+    }
+  }
+  if (action === "split") {
+    check(admin && id > 0);
+    check(
+      await one("SELECT id FROM events WHERE id=? AND day LIKE ?", id, prefix),
+    );
+    await saveSplit(id);
+    return saved();
+  }
   const day = required("day");
   check(
     day.startsWith(year + "-") &&
@@ -531,56 +589,7 @@ async function handle(
         id,
       );
     }
-    if (form.has("mode")) {
-      check(admin, "Nur der Kassenwart darf die Aufteilung ändern.");
-      const previous = await one(
-        "SELECT partner,partner_income,partner_cost,paid FROM event_partners WHERE event=?",
-        eventId,
-      );
-      if (previous) {
-        check(
-          field("previousSplit") ===
-            JSON.stringify([
-              previous.partner,
-              previous.partner_income,
-              previous.partner_cost,
-              previous.paid,
-            ]),
-          "Die Abrechnung wurde inzwischen geändert. Bitte neu laden.",
-        );
-      } else check(!field("previousSplit"), "Bitte die Eventdaten neu laden.");
-      if (field("mode") === "shared") {
-        const income = money("partnerIncome"),
-          cost = money("partnerCost"),
-          paid = money("paid");
-        const direction = required("direction");
-        check(
-          income >= 0 &&
-            cost >= 0 &&
-            paid >= 0 &&
-            ["out", "in"].includes(direction),
-          "Bitte positive Beträge oder null eingeben.",
-        );
-        await run(
-          `INSERT INTO event_partners(event,partner,partner_income,partner_cost,paid) VALUES(?,?,?,?,?)
-        ON CONFLICT(event) DO UPDATE SET partner=excluded.partner,partner_income=excluded.partner_income,partner_cost=excluded.partner_cost,paid=excluded.paid`,
-          eventId,
-          required("partner"),
-          income,
-          cost,
-          direction === "out" ? paid : -paid,
-        );
-      } else {
-        check(field("mode") === "solo");
-        if (previous) {
-          check(
-            field("removePartner") === "on",
-            "Bitte das Entfernen der Partnerdaten bestätigen.",
-          );
-          await run("DELETE FROM event_partners WHERE event=?", eventId);
-        }
-      }
-    }
+    if (form.has("mode")) await saveSplit(eventId);
     return saved();
   }
   check(action === "entry");

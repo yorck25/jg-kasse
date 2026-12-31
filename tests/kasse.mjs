@@ -237,6 +237,7 @@ try {
   };
   await post("Schäffer", "event", { ...shared, id: 0 }, 400);
   await post("a", "event", { ...shared, partnerCost: -1 }, 400);
+  await post("Schäffer", "split", shared, 400);
   await post("a", "event", shared);
   const current = async () => (await get("a")).events[0];
   const changeSplit = async (changes) => {
@@ -247,7 +248,7 @@ try {
       s.partner_cost,
       s.paid,
     ]);
-    await post("a", "event", { ...shared, previousSplit, ...changes });
+    await post("a", "split", { ...shared, previousSplit, ...changes });
   };
   // 177.85 + 30.00 = 207.85, JG keeps the odd cent.
   const split = await current();
