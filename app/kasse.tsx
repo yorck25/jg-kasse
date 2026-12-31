@@ -1,5 +1,6 @@
 "use client";
 import { useSearchParams } from "next/navigation";
+import EventExport from "./event-export";
 import EventNotes from "./event-notes";
 import ReceiptArchive from "./receipt-archive";
 import PhotoPreview from "./photo-preview";
@@ -568,6 +569,17 @@ function Ledger({
                   <option key={y}>{y}</option>
                 ))}
             </select>
+          )}
+          {detail && admin && (
+            <div className="actions">
+              <EventExport
+                key={detail.id}
+                event={detail}
+                rows={rows}
+                tills={tills}
+                url={url}
+              />
+            </div>
           )}
           {detail && edit && controls("Event", detail)}
           {!detail && tab === 0 && !locked && (admin || role === roles[1]) && (
