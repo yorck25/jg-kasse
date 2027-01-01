@@ -10,6 +10,12 @@ import {
   type User,
 } from "../model";
 import { withDatabase, type Query } from "./database";
+const eventTotals = `SELECT e.*,p.partner,p.partner_income,p.partner_cost,p.paid,
+              sum(CASE WHEN b.amount>0 THEN b.amount ELSE 0 END)
+                + coalesce((SELECT sum(t.closing-t.opening) FROM event_tills t WHERE t.event=e.id AND t.closing IS NOT NULL),0) income,
+              sum(CASE WHEN b.amount<0 AND b.status IN ('Privat bezahlt','Erstattet','Direkt bezahlt') THEN -b.amount ELSE 0 END) cost
+              FROM events e LEFT JOIN entries b ON e.id=b.event LEFT JOIN event_partners p ON p.event=e.id
+              WHERE e.day LIKE ? GROUP BY e.id,p.partner,p.partner_income,p.partner_cost,p.paid ORDER BY e.day DESC`;
 class InputError extends Error {}
 function check(ok: unknown, msg = "Ungültige Eingabe."): asserts ok {
   if (!ok) throw new InputError(msg);
@@ -128,17 +134,7 @@ async function handle(
             ),
         audit: visible ? audit : undefined,
         events: visible
-          ? (
-              await all(
-                `SELECT e.*,p.partner,p.partner_income,p.partner_cost,p.paid,
-              sum(CASE WHEN b.amount>0 THEN b.amount ELSE 0 END)
-                + coalesce((SELECT sum(t.closing-t.opening) FROM event_tills t WHERE t.event=e.id AND t.closing IS NOT NULL),0) income,
-              sum(CASE WHEN b.amount<0 AND b.status IN ('Privat bezahlt','Erstattet','Direkt bezahlt') THEN -b.amount ELSE 0 END) cost
-              FROM events e LEFT JOIN entries b ON e.id=b.event LEFT JOIN event_partners p ON p.event=e.id
-              WHERE e.day LIKE ? GROUP BY e.id,p.partner,p.partner_income,p.partner_cost,p.paid ORDER BY e.day DESC`,
-                prefix,
-              )
-            ).map(
+          ? (await all(eventTotals, prefix)).map(
               ({ partner, partner_income, partner_cost, paid, ...event }) => {
                 if (!partner) return { ...event, shared: false, remaining: 0 };
                 const split = {
@@ -543,6 +539,28 @@ async function handle(
         await run("DELETE FROM event_partners WHERE event=?", eventId);
       }
     }
+  }
+  if (action === "settle") {
+    check(admin && id > 0);
+    const row = (await all(eventTotals, prefix)).find((e) => e.id === id);
+    check(row?.partner);
+    const { transfer, remaining } = splitResult({
+      ownIncome: Number(row.income),
+      ownCost: Number(row.cost),
+      partner: String(row.partner),
+      partner_income: Number(row.partner_income),
+      partner_cost: Number(row.partner_cost),
+      paid: Number(row.paid),
+    });
+    check(
+      remaining !== 0 &&
+        remaining === Number(required("remaining")) &&
+        field("partner") === row.partner &&
+        Number(required("paid")) === row.paid,
+      "Die Abrechnung hat sich geändert. Bitte neu laden.",
+    );
+    await run("UPDATE event_partners SET paid=? WHERE event=?", transfer, id);
+    return saved();
   }
   if (action === "split") {
     check(admin && id > 0);

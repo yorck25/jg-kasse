@@ -256,8 +256,17 @@ try {
   assert.equal(split.remaining, 7392);
   await changeSplit({ paid: 20 });
   assert.equal((await current()).remaining, 5392);
+  const settlement = { id: 1, partner, paid: 2000, remaining: 5392 };
+  await post("Schäffer", "settle", settlement, 400);
+  await post("a", "settle", { ...settlement, remaining: 5391 }, 400);
+  await post("a", "settle", settlement);
+  assert.equal((await current()).split.paid, 7392);
+  assert.equal((await current()).remaining, 0);
+  await post("a", "settle", settlement, 400);
   await changeSplit({ partnerIncome: 300, partnerCost: 0 });
   assert.equal((await current()).remaining, -6108);
+  await post("a", "settle", { ...settlement, paid: 0, remaining: -6108 });
+  assert.equal((await current()).remaining, 0);
   await changeSplit({ partnerIncome: 0, partnerCost: 300 });
   const loss = await current();
   assert.equal(loss.income - loss.cost, -6108);

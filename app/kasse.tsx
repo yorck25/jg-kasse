@@ -653,6 +653,14 @@ function Ledger({
             {detail?.split && (
               <SplitSummary
                 data={detail.split}
+                busy={busy}
+                settle={() => {
+                  const form = new FormData();
+                  form.set("remaining", String(detail.remaining));
+                  form.set("paid", String(detail.split!.paid));
+                  form.set("partner", detail.split!.partner);
+                  send("settle", form, detail.id);
+                }}
                 edit={edit ? () => open("split", detail.id) : undefined}
               />
             )}
@@ -1449,9 +1457,13 @@ function paymentLabel(partner: string, value: number) {
 }
 
 function SplitSummary({
+  settle,
+  busy,
   data,
   edit,
 }: {
+  settle: () => void;
+  busy: boolean;
   data: Partnership;
   edit?: () => void;
 }) {
@@ -1489,6 +1501,34 @@ function SplitSummary({
           </div>
         )}
       </div>
+      {edit && result.remaining !== 0 && (
+        <button
+          disabled={busy}
+          onClick={() => {
+            const amount = euro(Math.abs(result.remaining));
+            if (
+              confirm(
+                result.remaining > 0
+                  ? "Hat " +
+                      data.partner +
+                      " die " +
+                      amount +
+                      " von der JG erhalten?"
+                  : "Hat die JG die " +
+                      amount +
+                      " von " +
+                      data.partner +
+                      " erhalten?",
+              )
+            )
+              settle();
+          }}
+        >
+          {result.remaining > 0
+            ? "Als bezahlt markieren"
+            : "Als erhalten markieren"}
+        </button>
+      )}
       {edit && (
         <button className="plain" onClick={edit}>
           <Pencil />
