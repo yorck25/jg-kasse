@@ -28,6 +28,7 @@ export async function annualReport(
     ).join("");
   const field = (key: string) => String(form.get(key) ?? "").trim();
   const title = field("title") || "Jahresabschluss " + year;
+  const headerStatus = field("reportStatus");
   doc.setTitle(title);
   let page: PDFPage,
     y = 0;
@@ -64,13 +65,7 @@ export async function annualReport(
     page = doc.addPage([595, 842]);
     y = 795;
     text("JG   /   KASSENPRÜFUNG   ·   " + year, 40, 10, true);
-    text(
-      audit?.closed ? "Jahr abgeschlossen" : "Jahr offen",
-      555,
-      10,
-      false,
-      true,
-    );
+    if (headerStatus) text(headerStatus, 555, 10, false, true, 290);
     rule(40, 555, 782);
     y = 28;
     text("Seite " + doc.getPageCount(), 555, 9, false, true);

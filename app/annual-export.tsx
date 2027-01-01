@@ -83,6 +83,15 @@ function Options(data: AnnualData) {
             required
           />
         </label>
+        <label>
+          Status in der PDF-Kopfzeile
+          <input
+            name="reportStatus"
+            defaultValue={audit?.closed ? "Jahr abgeschlossen" : "Jahr offen"}
+            placeholder="Optional, z. B. Zur Kassenprüfung"
+            maxLength={60}
+          />
+        </label>
         <details open>
           <summary>
             Events · {selected.length} von {events.length}
