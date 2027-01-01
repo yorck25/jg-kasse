@@ -16,7 +16,7 @@ pnpm dev
 2. Jahr auswählen und Events anlegen. Unter Buchungen das Event wählen. Kategorien lassen sich eintippen oder aus Vorschlägen übernehmen.
 3. Schäffer reichen Fotos oder PDFs bis 10 MB ein und erfassen die Angaben manuell. Die Kameraoption hängt vom Gerät ab. Schäffer können Buchungen, Belege und Bilanzen lesen.
 4. Der Kassenwart bearbeitet eingereichte Belege. Bei einer privaten Auslage den Namen eintragen und nach Rückzahlung auf Erstattet setzen. Der Zahlungsweg bezeichnet die Zahlung der Vereinskasse. Gespeichert wird der aktuelle Stand ohne Änderungshistorie. Für die Jahressummen zählt das eingetragene Buchungsdatum. Privat bezahlte Rechnungen zählen sofort als Ausgaben. Bis zur Erstattung werden sie für den Sollbestand von Bargeld und Konto zum Ergebnis addiert. Die Erstattung selbst verändert das Ergebnis nicht. Rechnungen im Status „Erhalten“ bleiben bis zur Zahlung unberücksichtigt.
-5. Unter Kassenprüfung Anfangsbestand und tatsächliche Endbestände eingeben. Erst speichern und die Differenz prüfen. Zum Abschließen erneut öffnen und das Freigabefeld aktivieren. Eine Differenz verhindert die Freigabe nicht. Offene Rechnungen verhindern sie. Mitglieder sehen ausschließlich freigegebene Jahresberichte einschließlich der Bestandsübersicht. Wiederöffnen zieht die Freigabe zurück.
+5. Unter Kassenprüfung Anfangsbestand und tatsächliche Endbestände eingeben. Die Bestände prüfen und speichern. Zum Abschließen erneut öffnen und das Freigabefeld aktivieren. Offene Rechnungen verhindern die Freigabe. Mitglieder sehen ausschließlich freigegebene Jahresberichte einschließlich der Bestandsübersicht. Wiederöffnen zieht die Freigabe zurück.
 6. Im Druckdialog lässt sich der Jahresbericht als PDF sichern.
 
 ## Betrieb und Tests

@@ -475,7 +475,6 @@ function Ledger({
         ["Bargeld", audit.cash],
         ["Konto", audit.bank],
         ["Istbestand", actual],
-        ["Differenz", actual - expectedBalance],
       ].map(([k, v]) => (
         <div key={k}>
           {k}
@@ -1338,10 +1337,10 @@ function TillForm({ tills, title }: { tills: Till[]; title: string }) {
       </label>
       <small>
         Vor dem Event nur das Wechselgeld eintragen. Nach dem Event den gesamten
-        Endbestand inklusive Wechselgeld ergänzen. Die Differenz zählt
-        automatisch als Einnahme. Diese Verkäufe nicht zusätzlich buchen. Mit
-        „Zählen“ erfasst du Münzen und Scheine. Eine manuelle Änderung des
-        Betrags entfernt die zugehörige Stückelung.
+        Endbestand inklusive Wechselgeld ergänzen. Die App zieht das Wechselgeld
+        automatisch ab und zählt den Rest als Einnahme. Diese Verkäufe nicht
+        zusätzlich buchen. Mit „Zählen“ erfasst du Münzen und Scheine. Eine
+        manuelle Änderung des Betrags entfernt die zugehörige Stückelung.
       </small>
       {selected.map((t, i) => {
         function change(patch: Partial<typeof t>) {
