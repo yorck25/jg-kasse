@@ -1,5 +1,6 @@
 "use client";
 import { useSearchParams } from "next/navigation";
+import AnnualExport from "./annual-export";
 import EventExport from "./event-export";
 import EventNotes from "./event-notes";
 import ReceiptArchive from "./receipt-archive";
@@ -594,10 +595,22 @@ function Ledger({
               {admin ? "Neue Buchung" : "Beleg einreichen"}
             </button>
           )}
+          {admin && (tab === 2 || tab === 3) && (
+            <AnnualExport
+              {...{
+                year,
+                events,
+                audit,
+                advances,
+                partnerBalance,
+                expectedBalance,
+              }}
+            />
+          )}
           {tab === 3 && (!member || locked) && (
             <button onClick={() => window.print()}>
               <Printer />
-              Drucken / PDF
+              Drucken
             </button>
           )}
           {tab === 4 && (

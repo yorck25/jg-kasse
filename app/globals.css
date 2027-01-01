@@ -1358,3 +1358,37 @@ label.archive-search:not(.upload) {
     padding: 8px;
   }
 }
+
+.annual fieldset,
+.annual-list {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  padding: 0;
+  border: 0;
+}
+.annual summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.annual-list {
+  max-height: 24dvh;
+  overflow: auto;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.annual textarea {
+  border: 1px solid #ccdcd5;
+  border-radius: 10px;
+  padding: 10px;
+  font: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+.annual input {
+  min-width: 0;
+  max-width: 100%;
+}
+.annual .actions {
+  flex-wrap: wrap;
+}
